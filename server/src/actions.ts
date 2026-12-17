@@ -34,6 +34,14 @@ function mondayOf(key: string): string {
   d.setUTCDate(d.getUTCDate() - dow);
   return dateKey(d);
 }
+/** Status jadwal terbuka: tanpa teknisi ATAU tanpa hari rencana = Belum dibagi (bukan Terjadwal). */
+function openStatus(technicianId: number | null, plannedDate: string, weekEnd: string): string {
+  if (!technicianId || !plannedDate) return "Belum dibagi";
+  return weekEnd < todayWib() ? "Terlambat" : "Terjadwal";
+}
+function isOpenStatus(status: string): boolean {
+  return status === "Terjadwal" || status === "Terlambat" || status === "Belum dibagi";
+}
 async function audit(db: Db, who: string, action: string, entity: string, entityId: string, oldValue = "", newValue = "") {
   await db.insert(schema.auditLogs).values({
     actor: who, action, entity, entityId, oldValue, newValue, createdAt: nowIso(),
@@ -224,21 +232,21 @@ async function seedExample(ctx: Ctx): Promise<{ ok: boolean; message: string; id
   for (const [key, value] of defaults) await db.insert(schema.settings).values({ key, value }).onConflictDoNothing();
 
   const userSeeds: [string, string, string, string, string][] = [
-    ["FMS Corporate (CONTOH)", "FMS Corporate", "MHG", "", "fms.corporate@example.com"],
-    ["Kadep FMS MHKN (CONTOH)", "Kadep FMS", "MHKN", "", "kadep.fms.mhkn@example.com"],
-    ["Selamet Efendi", "Kanit FMS", "MHKN", "", "slamet.efendi@example.com"],
-    ["Andi Pratama (CONTOH)", "Teknisi FMS", "MHKN", "HVAC", "andi.pratama@example.com"],
-    ["Budi Santoso (CONTOH)", "Teknisi FMS", "MHKN", "Electrical", "budi.santoso@example.com"],
-    ["Citra Lestari (CONTOH)", "Teknisi FMS", "MHKN", "MEP", "citra.lestari@example.com"],
-    ["Dedi Kurniawan (CONTOH)", "Teknisi FMS", "MHKN", "Sipil", "dedi.kurniawan@example.com"],
-    ["Eko Wijaya (CONTOH)", "Teknisi FMS", "MHKN", "HVAC", "eko.wijaya@example.com"],
-    ["Fajar Ramadhan (CONTOH)", "Teknisi FMS", "MHKN", "Electrical", "fajar.ramadhan@example.com"],
-    ["Teknisi MHJS (CONTOH)", "Teknisi FMS", "MHJS", "HVAC", "teknisi.mhjs@example.com"],
-    ["Kanit FMS MHJS (CONTOH)", "Kanit FMS", "MHJS", "", "kanit.mhjs@example.com"],
-    ["Teknisi MHTG (CONTOH)", "Teknisi FMS", "MHTG", "Electrical", "teknisi.mhtg@example.com"],
-    ["Teknisi MHBG (CONTOH)", "Teknisi FMS", "MHBG", "MEP", "teknisi.mhbg@example.com"],
-    ["GM FMS GA MHG (CONTOH)", "Pemantau", "MHG", "", "gm.fmsga@example.com"],
-    ["Perawat ICU (CONTOH)", "Pelapor", "MHKN", "", "icu.mhkn@example.com"],
+    ["FMS Corporate (CONTOH)", "FMS Corporate", "MHG", "", "fms.corporate@mayapadahospital.com"],
+    ["Kadep FMS MHKN (CONTOH)", "Kadep FMS", "MHKN", "", "kadep.fms.mhkn@mayapadahospital.com"],
+    ["Selamet Efendi", "Kanit FMS", "MHKN", "", "slamet.efendi@mayapadahospital.com"],
+    ["Andi Pratama (CONTOH)", "Teknisi FMS", "MHKN", "HVAC", "andi.pratama@mayapadahospital.com"],
+    ["Budi Santoso (CONTOH)", "Teknisi FMS", "MHKN", "Electrical", "budi.santoso@mayapadahospital.com"],
+    ["Citra Lestari (CONTOH)", "Teknisi FMS", "MHKN", "MEP", "citra.lestari@mayapadahospital.com"],
+    ["Dedi Kurniawan (CONTOH)", "Teknisi FMS", "MHKN", "Sipil", "dedi.kurniawan@mayapadahospital.com"],
+    ["Eko Wijaya (CONTOH)", "Teknisi FMS", "MHKN", "HVAC", "eko.wijaya@mayapadahospital.com"],
+    ["Fajar Ramadhan (CONTOH)", "Teknisi FMS", "MHKN", "Electrical", "fajar.ramadhan@mayapadahospital.com"],
+    ["Teknisi MHJS (CONTOH)", "Teknisi FMS", "MHJS", "HVAC", "teknisi.mhjs@mayapadahospital.com"],
+    ["Kanit FMS MHJS (CONTOH)", "Kanit FMS", "MHJS", "", "kanit.mhjs@mayapadahospital.com"],
+    ["Teknisi MHTG (CONTOH)", "Teknisi FMS", "MHTG", "Electrical", "teknisi.mhtg@mayapadahospital.com"],
+    ["Teknisi MHBG (CONTOH)", "Teknisi FMS", "MHBG", "MEP", "teknisi.mhbg@mayapadahospital.com"],
+    ["GM FMS GA MHG (CONTOH)", "Pemantau", "MHG", "", "gm.fmsga@mayapadahospital.com"],
+    ["Perawat ICU (CONTOH)", "Pelapor", "MHKN", "", "icu.mhkn@mayapadahospital.com"],
   ];
   const userIds: Record<string, number> = {};
   for (const [name, role, hospitalCode, skillGroup, email] of userSeeds) {
@@ -472,7 +480,7 @@ async function seedExample(ctx: Ctx): Promise<{ ok: boolean; message: string; id
       originalWeekStart: thisMonday,
       plannedDate: assigned ? addDays(thisMonday, k % 6) : "",
       technicianId: assigned ? (techBySkill[SOP_SEEDS[seed[3]]?.skill ?? "HVAC"] ?? null) : null,
-      status: "Terjadwal", durationMinutes: freq.duration, isExample: 1,
+      status: assigned ? "Terjadwal" : "Belum dibagi", durationMinutes: freq.duration, isExample: 1,
       assignedBy: assigned ? "Usulan sistem" : "",
     });
   }
@@ -487,7 +495,7 @@ async function seedExample(ctx: Ctx): Promise<{ ok: boolean; message: string; id
       equipmentId: eqIds[idx] ?? 0, frequencyId: freq.id, frequency: freq.frequency,
       year: Number(nextMonday.slice(0, 4)), weekStart: nextMonday, weekEnd: addDays(nextMonday, 6),
       originalWeekStart: nextMonday, plannedDate: "", technicianId: null,
-      status: "Terjadwal", durationMinutes: freq.duration, isExample: 1,
+      status: "Belum dibagi", durationMinutes: freq.duration, isExample: 1,
     });
   }
   // Peralatan rusak: jadwal ditangguhkan + portal manual terbuka
@@ -510,13 +518,13 @@ async function seedExample(ctx: Ctx): Promise<{ ok: boolean; message: string; id
     downtimeHours: 52, notOperating: 1, reporter: "Perawat ICU (CONTOH)",
   });
 
-  await notify(db, "Selamet Efendi", "slamet.efendi@example.com", "Penugasan Mingguan",
+  await notify(db, "Selamet Efendi", "slamet.efendi@mayapadahospital.com", "Penugasan Mingguan",
     `Daftar PM minggu ini siap dibagi (${thisMonday} s.d. ${addDays(thisMonday, 6)})`,
     "Sistem menyusun usulan pembagian teknisi dan hari berdasarkan grup keahlian, shift, dan beban kerja. Tetapkan sebelum Senin 10.00 (CONTOH).", "Buka Penugasan Mingguan");
-  await notify(db, "Andi Pratama (CONTOH)", "andi.pratama@example.com", "Penugasan PM",
+  await notify(db, "Andi Pratama (CONTOH)", "andi.pratama@mayapadahospital.com", "Penugasan PM",
     "Penugasan PM minggu ini: AHU ICU Lantai 5",
     "Hari pengerjaan sesuai penetapan Kanit, batas akhir Minggu. Link form PM terlampir (CONTOH).", "Buka Form PM");
-  await notify(db, "Selamet Efendi", "slamet.efendi@example.com", "Eskalasi Terlambat",
+  await notify(db, "Selamet Efendi", "slamet.efendi@mayapadahospital.com", "Eskalasi Terlambat",
     "Eskalasi: PM terlambat melewati minggu jadwal",
     "PM Panel MDP Utama dan Fire Alarm belum selesai melewati minggu jadwalnya (CONTOH).", "Lihat PM Terlambat");
 
@@ -652,7 +660,7 @@ async function generateAnnual(ctx: Ctx, hospitalCode: string, year: number, who:
     await db.insert(schema.schedules).values({
       equipmentId: c.equipmentId, frequencyId: c.frequencyId, frequency: c.frequency,
       year, weekStart: c.weekStart, weekEnd: addDays(c.weekStart, 6), originalWeekStart: c.weekStart,
-      plannedDate: planned, status: "Terjadwal", durationMinutes: c.duration,
+      plannedDate: planned, status: "Belum dibagi", durationMinutes: c.duration,
     });
     created++;
   }
@@ -693,7 +701,7 @@ export const Actions = {
         db.select().from(schema.pmResults).orderBy(desc(schema.pmResults.id)),
         db.select().from(schema.pmAnswers),
         db.select().from(schema.portals).orderBy(desc(schema.portals.id)),
-        db.select().from(schema.notifications).orderBy(desc(schema.notifications.id)).limit(120),
+        db.select().from(schema.notifications).orderBy(desc(schema.notifications.id)),
         db.select().from(schema.auditLogs).orderBy(desc(schema.auditLogs.id)).limit(200),
         db.select().from(schema.settings),
       ]);
@@ -950,7 +958,7 @@ export const Actions = {
         await audit(db, who, "Tambah peralatan", "Peralatan", args.assetId, "", `${args.name} · ${args.hospitalCode}`);
       }
       if (args.status === "Rusak" || args.status === "Non-aktif") {
-        const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === eqId && s.status === "Terjadwal");
+        const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === eqId && isOpenStatus(s.status));
         for (const s of future) {
           await db.update(schema.schedules).set({ status: "Ditangguhkan", rescheduleReason: args.suspendReason || `Peralatan ${args.status.toLowerCase()}` }).where(eq(schema.schedules.id, s.id));
         }
@@ -960,7 +968,7 @@ export const Actions = {
         if (!openNotOperating) {
           const suspended = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === eqId && s.status === "Ditangguhkan");
           for (const s of suspended) {
-            await db.update(schema.schedules).set({ status: s.weekEnd < todayWib() ? "Terlambat" : "Terjadwal", rescheduleReason: "" }).where(eq(schema.schedules.id, s.id));
+            await db.update(schema.schedules).set({ status: openStatus(s.technicianId, s.plannedDate, s.weekEnd), rescheduleReason: "" }).where(eq(schema.schedules.id, s.id));
           }
         }
       }
@@ -1119,6 +1127,7 @@ export const Actions = {
         }
         await db.update(schema.schedules).set({
           technicianId: a.technicianId, plannedDate: a.plannedDate, assignedBy: args.actor,
+          status: openStatus(a.technicianId, a.plannedDate, sch.weekEnd),
         }).where(eq(schema.schedules.id, a.scheduleId));
         count++;
         if (args.sendNotification && a.technicianId) {
@@ -1157,7 +1166,7 @@ export const Actions = {
       const blackoutDates = new Set((await db.select().from(schema.blackouts))
         .filter((b) => b.hospitalCode === args.hospitalCode).map((b) => b.date));
       const week = (await db.select().from(schema.schedules))
-        .filter((s) => s.weekStart === args.weekStart && (s.status === "Terjadwal" || s.status === "Terlambat")
+        .filter((s) => s.weekStart === args.weekStart && isOpenStatus(s.status)
           && eqs.find((e) => e.id === s.equipmentId)?.hospitalCode === args.hospitalCode);
       if (users.length === 0) return { ok: false, message: `Belum ada teknisi aktif di ${args.hospitalCode}. Tambah pengguna Teknisi FMS dulu.`, id: 0 };
       const load = new Map<number, number>(users.map((u) => [u.id, 0]));
@@ -1183,6 +1192,7 @@ export const Actions = {
         }
         await db.update(schema.schedules).set({
           technicianId: tech.id, plannedDate, assignedBy: "Usulan sistem",
+          status: openStatus(tech.id, plannedDate, s.weekEnd),
         }).where(eq(schema.schedules.id, s.id));
         load.set(tech.id, (load.get(tech.id) ?? 0) + s.durationMinutes);
         count++;
@@ -1233,7 +1243,7 @@ export const Actions = {
         year: Number(monday.slice(0, 4)),
         weekStart: monday, weekEnd: addDays(monday, 6),
         plannedDate, rescheduleReason: args.reason,
-        status: addDays(monday, 6) < todayWib() ? "Terlambat" : "Terjadwal",
+        status: openStatus(sch.technicianId, plannedDate, addDays(monday, 6)),
       }).where(eq(schema.schedules.id, args.scheduleId));
       await audit(db, args.actor, "Jadwal ulang PM", "Jadwal", String(args.scheduleId), `Minggu ${sch.weekStart}`, `Minggu ${monday} — alasan: ${args.reason} (minggu asli ${sch.originalWeekStart} tetap untuk kepatuhan)`);
       ctx.invalidateQueries();
@@ -1266,7 +1276,8 @@ export const Actions = {
         return { ok: false, message: `Form PM ini sudah terkirim (${activeResult?.verificationStatus ?? "Selesai"}). Satu jadwal hanya satu hasil; bila dikembalikan verifikator, form bisa dikirim ulang.`, id: 0 };
       }
       const [eqRow] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, sch.equipmentId));
-      if (!args.technicianId) return { ok: false, message: "PM belum ditetapkan ke teknisi. Kanit menetapkan teknisi di Penugasan Mingguan sebelum form dikirim.", id: 0 };
+      if (!args.technicianId || !sch.technicianId) return { ok: false, message: "PM ini berstatus Belum dibagi. Kanit menetapkan teknisi dan hari di Penugasan Mingguan sebelum form dikirim.", id: 0 };
+      if (sch.technicianId !== args.technicianId) return { ok: false, message: "PM ini tugas teknisi lain. Teknisi hanya dapat mengisi form PM yang ditugaskan kepadanya.", id: 0 };
       const [techRow] = await db.select().from(schema.users).where(eq(schema.users.id, args.technicianId));
       if (!techRow || techRow.role !== "Teknisi FMS" || techRow.active !== 1) {
         return { ok: false, message: "Teknisi pelaksana tidak ditemukan / bukan Teknisi FMS aktif.", id: 0 };
@@ -1408,8 +1419,7 @@ export const Actions = {
       }).where(eq(schema.pmResults.id, args.resultId));
       if (!approved) {
         const [sch] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, res.scheduleId));
-        const overdue = sch ? sch.weekEnd < todayWib() : false;
-        await db.update(schema.schedules).set({ status: overdue ? "Terlambat" : "Terjadwal" }).where(eq(schema.schedules.id, res.scheduleId));
+        await db.update(schema.schedules).set({ status: sch ? openStatus(sch.technicianId, sch.plannedDate, sch.weekEnd) : "Belum dibagi" }).where(eq(schema.schedules.id, res.scheduleId));
         const tech = (await db.select().from(schema.users)).find((u) => u.id === res.technicianId);
         if (tech) await notify(db, tech.name, tech.email, "Form Dikembalikan",
           "Form PM dikembalikan untuk perbaikan",
@@ -1436,7 +1446,7 @@ export const Actions = {
         .some((r) => r.scheduleId === res.scheduleId && r.id !== res.id && ["Menunggu Verifikasi", "Terverifikasi"].includes(r.verificationStatus));
       if (!otherActive) {
         const [sch] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, res.scheduleId));
-        await db.update(schema.schedules).set({ status: sch && sch.weekEnd < todayWib() ? "Terlambat" : "Terjadwal" }).where(eq(schema.schedules.id, res.scheduleId));
+        await db.update(schema.schedules).set({ status: sch ? openStatus(sch.technicianId, sch.plannedDate, sch.weekEnd) : "Belum dibagi" }).where(eq(schema.schedules.id, res.scheduleId));
       }
       await audit(db, args.actor, "Batalkan hasil PM", "Hasil PM", String(args.resultId), res.verificationStatus, `Dibatalkan — ${args.reason}`);
       ctx.invalidateQueries();
@@ -1470,7 +1480,7 @@ export const Actions = {
         if (eqRow.status !== "Non-aktif") {
           await db.update(schema.equipment).set({ status: "Rusak", suspendReason: `Tidak beroperasi — portal ${number}` }).where(eq(schema.equipment.id, args.equipmentId));
         }
-        const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === args.equipmentId && s.status === "Terjadwal");
+        const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === args.equipmentId && isOpenStatus(s.status));
         for (const s of future) await db.update(schema.schedules).set({ status: "Ditangguhkan", rescheduleReason: `Peralatan tidak beroperasi (portal ${number})` }).where(eq(schema.schedules.id, s.id));
       }
       await audit(db, args.actor, "Buat portal korektif", "Portal", number, "", `${eqRow.assetId} · ${args.title}`);
@@ -1513,14 +1523,14 @@ export const Actions = {
         if (eqNow && eqNow.status !== "Non-aktif") {
           await db.update(schema.equipment).set({ status: "Rusak", suspendReason: `Tidak beroperasi — portal ${portal.number}` }).where(eq(schema.equipment.id, portal.equipmentId));
         }
-        const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === portal.equipmentId && s.status === "Terjadwal");
+        const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === portal.equipmentId && isOpenStatus(s.status));
         for (const s of future) await db.update(schema.schedules).set({ status: "Ditangguhkan", rescheduleReason: `Peralatan tidak beroperasi (portal ${portal.number})` }).where(eq(schema.schedules.id, s.id));
       } else if (!otherOpenNotOperating) {
         const [eqRow] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, portal.equipmentId));
         if (eqRow?.status === "Rusak") {
           await db.update(schema.equipment).set({ status: "Aktif", suspendReason: "" }).where(eq(schema.equipment.id, portal.equipmentId));
           const suspended = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === portal.equipmentId && s.status === "Ditangguhkan");
-          for (const s of suspended) await db.update(schema.schedules).set({ status: s.weekEnd < todayWib() ? "Terlambat" : "Terjadwal", rescheduleReason: "" }).where(eq(schema.schedules.id, s.id));
+          for (const s of suspended) await db.update(schema.schedules).set({ status: openStatus(s.technicianId, s.plannedDate, s.weekEnd), rescheduleReason: "" }).where(eq(schema.schedules.id, s.id));
           reactivated = true;
         }
       }
@@ -1628,14 +1638,14 @@ export const Actions = {
         const eqRow = eqs.find((e) => e.id === s.equipmentId);
         if (!eqRow) continue;
         const tech = users.find((u) => u.id === s.technicianId && u.active === 1);
-        if (s.weekStart === thisMonday && s.status === "Terjadwal" && tech) {
+        if (s.weekStart === thisMonday && isOpenStatus(s.status) && tech) {
           const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
           if (dow >= 2 && dow < 6) await send(tech.name, tech.email, "Pengingat PM", `Pengingat pertengahan minggu: ${eqRow.name}`, `PM ${s.frequency} belum dikerjakan, batas akhir ${s.weekEnd}.`);
           if (dow === 6) await send(tech.name, tech.email, "Pengingat PM", `Hari terakhir minggu jadwal: ${eqRow.name}`, `PM ${s.frequency} harus selesai hari ini agar tidak terlambat.`);
         }
-        if ((s.status === "Terjadwal" || s.status === "Terlambat") && s.weekEnd < today) {
+        if (isOpenStatus(s.status) && s.weekEnd < today) {
           const lateDays = Math.floor((new Date(`${today}T00:00:00Z`).getTime() - new Date(`${s.weekEnd}T00:00:00Z`).getTime()) / 86400000);
-          if (s.status === "Terjadwal") await db.update(schema.schedules).set({ status: "Terlambat" }).where(eq(schema.schedules.id, s.id));
+          if (s.status === "Terjadwal") await db.update(schema.schedules).set({ status: "Terlambat" }).where(eq(schema.schedules.id, s.id)); // Belum dibagi tetap Belum dibagi agar Kanit tahu belum ada teknisi/hari
           const kanit = users.find((u) => u.role === "Kanit FMS" && u.hospitalCode === eqRow.hospitalCode && u.active === 1);
           const kadep = users.find((u) => u.role === "Kadep FMS" && u.hospitalCode === eqRow.hospitalCode && u.active === 1);
           if (lateDays >= escKanit && kanit) await send(kanit.name, kanit.email, "Eskalasi Terlambat", `Eskalasi Kanit: ${eqRow.name} terlambat ${lateDays} hari`, `PM ${s.frequency} minggu ${s.originalWeekStart} belum selesai.`);

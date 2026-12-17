@@ -136,7 +136,11 @@ article.card:hover { border-color: #c3d2e2; box-shadow: 0 2px 6px rgb(16 36 58 /
   padding: 0.18rem 0.6rem; border-radius: 999px; border: 1px solid #d3dde8;
   background: #eef2f7; color: #33475e; white-space: normal; max-width: 100%;
   overflow-wrap: anywhere; line-height: 1.3; text-align: left;
+  /* Badge (mis. status SOP) tidak terjepit menjadi oval vertikal di baris flex:
+     lebar mengikuti isi sampai batas wadah, lalu membungkus ke baris berikutnya. */
+  align-self: flex-start; flex: 0 0 auto; min-width: max-content;
 }
+@media (max-width: 640px) { .chip { min-width: 0; } }
 [data-theme="dark"] .chip { background: rgb(127 179 217 / 0.12); color: #b9d2e8; border-color: #31517a; }
 .chip-good { background: #e6f2ec; color: #245c43; border-color: #b9d8c6; }
 .chip-warn { background: #f7efdd; color: #7a5514; border-color: #e3cf9f; }
@@ -401,7 +405,7 @@ kbd.kbd {
   border-top: 3px solid var(--gold); border-radius: var(--radius-xl); box-shadow: var(--shadow-lg);
   overflow: hidden; animation: toast-in .18s ease-out;
 }
-.command-input { border: 0 !important; border-radius: 0 !important; font-size: 1rem !important; padding: var(--space-4) !important; }
+.command-input { flex: 1 1 auto; min-width: 0; border: 0 !important; border-radius: 0 !important; font-size: 1rem !important; padding: var(--space-4) !important; }
 .command-input:focus { outline: none !important; box-shadow: inset 0 -2px 0 var(--gold); }
 .command-list { overflow-y: auto; padding: var(--space-2); }
 .command-group { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); padding: var(--space-2) var(--space-2) var(--space-1); }

@@ -21,7 +21,7 @@ Tampilan elegan navy Mayapada + putih + aksen emas tipis, mode terang/gelap, pen
 
 ## Data contoh
 
-Seluruh data awal berlabel **CONTOH** (pengguna, peralatan, jadwal, hasil PM) dan hanya untuk uji alur. Ganti dengan data master resmi FMS Corporate & Kadep unit sebelum dipakai operasional. Alamat email pada data contoh memakai domain `example.com`.
+Seluruh data awal berlabel **CONTOH** (pengguna, peralatan, jadwal, hasil PM) dan hanya untuk uji alur. Ganti dengan data master resmi FMS Corporate & Kadep unit sebelum dipakai operasional, termasuk alamat email pengguna contohnya.
 
 Catatan integrasi tahap 1:
 

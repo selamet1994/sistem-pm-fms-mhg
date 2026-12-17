@@ -54,7 +54,7 @@ function Chip({ tone, children }: { tone?: "good" | "warn" | "bad"; children: Re
 function statusTone(status: string): "good" | "warn" | "bad" | undefined {
   if (["Selesai", "Terverifikasi", "Closed", "Aktif", "Disetujui", "Terkirim ke Portal"].includes(status)) return "good";
   if (["Terlambat", "Rusak", "Dikembalikan", "Dibatalkan"].includes(status)) return "bad";
-  if (["Menunggu Verifikasi", "Dibuka", "Dikerjakan", "Draf", "Standby", "Ditangguhkan"].includes(status)) return "warn";
+  if (["Menunggu Verifikasi", "Dibuka", "Dikerjakan", "Draf", "Standby", "Ditangguhkan", "Belum dibagi"].includes(status)) return "warn";
   return undefined;
 }
 function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -243,7 +243,7 @@ function CommandPalette({ items, onClose }: { items: CommandItem[]; onClose: () 
             aria-expanded="true" aria-controls="command-listbox" aria-autocomplete="list"
             aria-activedescendant={results[selected] ? `command-option-${results[selected].id}` : undefined}
             aria-label="Cari menu, peralatan, SOP, portal, atau pengguna"
-            placeholder="Cari menu, alat, SOP, portal, pengguna…"
+            placeholder="Cari menu, alat, SOP…"
             value={query} onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") { e.preventDefault(); onClose(); }
@@ -271,8 +271,8 @@ function CommandPalette({ items, onClose }: { items: CommandItem[]; onClose: () 
                   onMouseEnter={() => setSelected(index)} onClick={() => choose(item)}>
                   <span className="command-icon" aria-hidden>{item.icon}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-bold">{item.title}</span>
-                    <span className="block truncate text-xs text-[var(--dim)]">{item.subtitle}</span>
+                    <span className="block break-words font-bold">{item.title}</span>
+                    <span className="block break-words text-xs text-[var(--dim)]">{item.subtitle}</span>
                   </span>
                   <span className="shrink-0 text-[11px] font-bold text-[var(--dim)]">{item.group}</span>
                 </button>
@@ -506,11 +506,11 @@ export function App() {
                   {RS_LIST.map((rs) => <option key={rs} value={rs}>{rs}</option>)}
                 </select>
               </div>
-              <button type="button" className="btn btn-ghost min-w-0 flex-1 basis-44 lg:w-72 lg:flex-none"
+              <button type="button" className="btn btn-ghost min-w-56 flex-1 basis-56 lg:w-80 lg:flex-none"
                 aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K"
                 onClick={() => setCommandOpen(true)}>
                 <Search size={16} aria-hidden />
-                <span className="truncate">Cari menu, alat, SOP…</span>
+                <span className="text-left">Cari menu, alat, SOP, portal, pengguna</span>
                 <kbd className="kbd ml-auto hidden sm:inline-flex">Ctrl K</kbd>
               </button>
               <button type="button" className="btn btn-ghost shrink-0" aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"}
@@ -654,7 +654,13 @@ function resultOfSchedule(ctx: Ctx, scheduleId: number): Row {
   return (ctx.data?.results ?? []).find((r: Row) => r.scheduleId === scheduleId && r.verificationStatus !== "Dibatalkan");
 }
 function isOverdue(s: Row): boolean {
-  return (s.status === "Terjadwal" || s.status === "Terlambat") && s.weekEnd < TODAY;
+  return ["Terjadwal", "Terlambat", "Belum dibagi"].includes(s.status) && s.weekEnd < TODAY;
+}
+/** Status tampil: pekerjaan terbuka tanpa teknisi/hari selalu "Belum dibagi", bukan "Terjadwal"
+ *  (termasuk baris lama yang tersimpan sebagai Terjadwal sebelum perbaikan ini). */
+function displayStatus(s: Row): string {
+  if (["Terjadwal", "Terlambat", "Belum dibagi"].includes(s.status) && (!s.technicianId || !s.plannedDate)) return "Belum dibagi";
+  return s.status;
 }
 function complianceOf(ctx: Ctx, schedules: Row[]): { total: number; onTime: number; done: number; late: number; compliance: number } {
   const valid = schedules.filter((s) => s.status !== "Ditangguhkan" && (s.weekEnd < TODAY || s.status === "Selesai"));
@@ -839,7 +845,9 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
           <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
             {(ctx.isCorporateScope ? RS_LIST : RS_LIST.filter((rs) => rs === ctx.effectiveRs)).map((rs) => {
               const c = complianceOf(ctx, schedules.filter((s) =>
-                eqOf(ctx, s.equipmentId)?.hospitalCode === rs && s.weekStart >= periodStart && s.weekStart <= TODAY));
+                eqOf(ctx, s.equipmentId)?.hospitalCode === rs && s.weekStart >= periodStart && s.weekStart <= TODAY
+                && (category === "SEMUA" || eqOf(ctx, s.equipmentId)?.category === category)
+                && (technician === "SEMUA" || String(s.technicianId) === technician)));
               const tone = c.total === 0 ? "#b8c7d6" : c.compliance >= target ? "#8fd3ae" : c.compliance >= target - 10 ? "#e8cd8f" : "#edaab3";
               return (
                 <div key={rs} className="rs-tile">
@@ -863,7 +871,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
           { cat: "Sipil", icon: <HardHat size={22} />, desc: "Gedung, struktur & arsitektur" },
         ]).map(({ cat, icon, desc }) => {
           const eqCount = scopedEq.filter((e: Row) => e.category === cat && e.status !== "Non-aktif").length;
-          const weekCount = thisWeek.filter((x: Row) => eqOf(ctx, x.equipmentId)?.category === cat).length;
+          const weekCount = schedules.filter((x: Row) => x.weekStart === THIS_MONDAY && x.status !== "Ditangguhkan" && inRs(ctx, eqOf(ctx, x.equipmentId)?.hospitalCode ?? "") && eqOf(ctx, x.equipmentId)?.category === cat && (technician === "SEMUA" || String(x.technicianId) === technician)).length;
           const selected = category === cat;
           return (
             <button key={cat} type="button" aria-pressed={selected}
@@ -910,6 +918,13 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
         </Field>
       </div>
 
+      <p className="rounded-xl bg-[var(--surface2)] px-3 py-2 text-xs font-semibold text-[var(--dim)]" role="status">
+        Cakupan KPI Dashboard: {ctx.effectiveRs === "SEMUA" ? "Semua RS (8)" : ctx.effectiveRs} · kategori {category === "SEMUA" ? "semua" : category} ·
+        teknisi {technician === "SEMUA" ? "semua" : (userOf(ctx, Number(technician))?.name ?? "-")} ·
+        periode {period === "bulan" ? "bulan ini" : period === "triwulan" ? "triwulan terakhir" : period === "tahun" ? "tahun ini" : "semua riwayat"}
+        {" "}(berdasarkan Senin minggu jadwal; kepatuhan hanya menghitung PM yang sudah jatuh tempo).
+        Menu Laporan memakai cakupan RS + bulan yang dipilih di sana, jadi angkanya sama bila cakupannya disamakan.
+      </p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <KpiCard c={0} label="Kepatuhan PM" value={kpi.total ? fmtPct(kpi.compliance) : "—"} sub={kpi.total ? `Target ≥${fmtPct(target)} · ${kpi.onTime}/${kpi.total} tepat minggu` : "Belum ada PM jatuh tempo pada filter ini"}
           delta={prevKpi?.total && kpi.total ? { value: Math.round((kpi.compliance - prevKpi.compliance) * 10) / 10, unit: "poin", goodWhenUp: true } : undefined}
@@ -1059,7 +1074,8 @@ function ScheduleRow({ ctx, s, checked, onCheck, assignment, onAssign, assignDis
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-bold">{eq?.name}</span>
-            <Chip tone={statusTone(isOverdue(s) ? "Terlambat" : s.status)}>{isOverdue(s) ? "Terlambat" : s.status}</Chip>
+            <Chip tone={statusTone(isOverdue(s) ? "Terlambat" : displayStatus(s))}>{isOverdue(s) ? "Terlambat" : displayStatus(s)}</Chip>
+            {isOverdue(s) && displayStatus(s) === "Belum dibagi" && <Chip tone="warn">Belum dibagi</Chip>}
             <Chip>{s.frequency}</Chip><Chip>{eq?.category}</Chip>
             {eq?.risk === "Tinggi" && <Chip tone="bad">Risiko tinggi</Chip>}
             {s.assignedBy === "Usulan sistem" && <Chip tone="warn">Usulan sistem</Chip>}
@@ -1091,6 +1107,9 @@ function ScheduleRow({ ctx, s, checked, onCheck, assignment, onAssign, assignDis
               min={s.weekStart} max={s.weekEnd}
               onChange={(e) => onAssign({ ...assignment, plannedDate: e.target.value })} />
           </Field>
+          <p className="col-span-2 text-xs font-semibold text-[var(--dim)]">
+            Dibagi oleh: {s.assignedBy || "— belum ditetapkan Kanit"}{!assignment.technicianId || !assignment.plannedDate ? " · status Belum dibagi sampai teknisi dan hari terisi" : ""}
+          </p>
         </div>
       )}
     </div>
@@ -1104,16 +1123,20 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
   const [bulkTech, setBulkTech] = useState("");
   const [bulkDate, setBulkDate] = useState("");
   const [showNotif, setShowNotif] = useState(false);
+  const [notifLimit, setNotifLimit] = useState(20);
+  const isTechnician = ctx.role === "Teknisi FMS";
+  const ownOnly = (s: Row) => !isTechnician || s.technicianId === ctx.currentUser?.id;
   const canAssign = ["Kanit FMS", "Kadep FMS", "FMS Corporate"].includes(ctx.role);
   const weekSchedules = ctx.data.schedules.filter((s: Row) =>
-    s.weekStart === weekStart && inRs(ctx, eqOf(ctx, s.equipmentId)?.hospitalCode ?? ""));
+    s.weekStart === weekStart && inRs(ctx, eqOf(ctx, s.equipmentId)?.hospitalCode ?? "") && ownOnly(s));
   const active = weekSchedules.filter((s: Row) => s.status !== "Ditangguhkan");
   const suspended = weekSchedules.filter((s: Row) => s.status === "Ditangguhkan");
   const overdue = ctx.data.schedules.filter((s: Row) =>
-    isOverdue(s) && s.weekStart !== weekStart && inRs(ctx, eqOf(ctx, s.equipmentId)?.hospitalCode ?? ""))
+    isOverdue(s) && s.weekStart !== weekStart && inRs(ctx, eqOf(ctx, s.equipmentId)?.hospitalCode ?? "") && ownOnly(s))
     .sort((a: Row, b: Row) => a.originalWeekStart.localeCompare(b.originalWeekStart));
   const assignmentOf = (s: Row) => edits[s.id] ?? { technicianId: s.technicianId, plannedDate: s.plannedDate || "" };
   const scopedNotifs = ctx.data.notifications.filter((n: Row) => {
+    if (isTechnician) return n.userName === ctx.actor;
     if (ctx.effectiveRs === "SEMUA") return true;
     const u = ctx.data.users.find((x: Row) => x.name === n.userName);
     return !u || u.hospitalCode === ctx.effectiveRs || u.hospitalCode === "MHG";
@@ -1121,7 +1144,7 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
   const groups = CATEGORIES.map((cat) => ({
     cat, rows: active.filter((s: Row) => eqOf(ctx, s.equipmentId)?.category === cat),
   })).filter((g) => g.rows.length);
-  const unassigned = active.filter((s: Row) => !assignmentOf(s).technicianId).length;
+  const unassigned = active.filter((s: Row) => !assignmentOf(s).technicianId || !assignmentOf(s).plannedDate).length;
 
   const save = async (sendNotification: boolean) => {
     const assignments = active
@@ -1152,7 +1175,8 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
           Kanit menetapkan teknisi dan hari sebelum batas {setting(ctx, "batas_penetapan_kanit", "Senin 10.00")} —
           bila belum ditetapkan, usulan sistem terkirim apa adanya dan Kadep diberi tahu. PM selesai dalam minggu jadwal tidak dihitung terlambat; PM harian tetap diisi pada harinya.
         </p>
-        {!canAssign && <p className="mt-2 rounded-lg bg-[var(--surface2)] p-2 text-sm font-semibold">Peran {ctx.role} hanya melihat penugasan. Penetapan dilakukan Kanit/Kadep FMS — ganti peran di atas untuk menguji.</p>}
+        {isTechnician && <p className="mt-2 rounded-lg bg-[var(--surface2)] p-2 text-sm font-semibold">Peran Teknisi FMS dibatasi RS {ctx.effectiveRs} dan hanya melihat tugasnya sendiri ({active.length} pekerjaan minggu ini). Penetapan dilakukan Kanit/Kadep FMS.</p>}
+        {!canAssign && !isTechnician && <p className="mt-2 rounded-lg bg-[var(--surface2)] p-2 text-sm font-semibold">Peran {ctx.role} hanya melihat penugasan. Penetapan dilakukan Kanit/Kadep FMS — ganti peran di atas untuk menguji.</p>}
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="btn btn-navy" disabled={!canAssign}
             onClick={async () => {
@@ -1212,11 +1236,11 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
 
       {showNotif && (
         <section className="card">
-          <h3 className="font-extrabold">Log notifikasi email</h3>
+          <h3 className="font-extrabold">Log notifikasi email ({scopedNotifs.length})</h3>
           <p className="text-xs text-[var(--dim)]">Kanal hanya email kantor (KF-18), berisi pekerjaan, hari, peralatan, lokasi, SOP, frekuensi, batas akhir, dan link form. Di web uji ini pengiriman disimulasikan dan tercatat di sini.</p>
           <div className="mt-3 space-y-2">
             {scopedNotifs.length === 0 && <p className="text-sm text-[var(--dim)]">Belum ada notifikasi terkirim.</p>}
-            {scopedNotifs.slice(0, 20).map((n: Row) => (
+            {scopedNotifs.slice(0, notifLimit).map((n: Row) => (
               <div key={n.id} className="rounded-lg border border-[var(--border)] p-2.5 text-sm">
                 <div className="flex flex-wrap gap-1.5"><Chip>{n.kind}</Chip><Chip tone="good">{n.status}</Chip>
                   <span className="text-xs text-[var(--dim)]">{fmtDateTime(n.createdAt)}</span></div>
@@ -1225,6 +1249,15 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
               </div>
             ))}
           </div>
+          <p className="mt-2 text-xs font-semibold text-[var(--dim)]" role="status">
+            Menampilkan {Math.min(notifLimit, scopedNotifs.length)} dari {scopedNotifs.length} notifikasi
+            {isTechnician ? " untuk Anda" : ctx.effectiveRs === "SEMUA" ? " semua RS" : ` cakupan ${ctx.effectiveRs}`}.
+          </p>
+          {scopedNotifs.length > notifLimit && (
+            <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setNotifLimit(scopedNotifs.length)}>
+              Tampilkan Semua {scopedNotifs.length} Notifikasi
+            </button>
+          )}
         </section>
       )}
 
@@ -1339,14 +1372,20 @@ function Jadwal({ ctx }: { ctx: Ctx }) {
             </button>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {ctx.data.plans.filter((p: Row) => inRs(ctx, p.hospitalCode)).map((p: Row) => (
-            <Chip key={p.id} tone={statusTone(p.status)}>
-              {p.hospitalCode} {p.year}: {p.status}{p.approvedBy ? ` oleh ${p.approvedBy}` : ""}
-            </Chip>
-          ))}
-          {ctx.data.plans.filter((p: Row) => inRs(ctx, p.hospitalCode)).length === 0 && <span className="text-sm text-[var(--dim)]">Belum ada rencana tahunan.</span>}
-          <span className="text-xs text-[var(--dim)]">Chip hanya menampilkan RS/tahun yang rencananya sudah dibuat.</span>
+        <div className="mt-3">
+          <p className="text-xs font-bold text-[var(--dim)]">
+            Rencana tahunan {year} mengikuti filter RS di atas: {ctx.effectiveRs === "SEMUA" ? "Semua RS (8) ditampilkan" : ctx.effectiveRs}.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(ctx.effectiveRs === "SEMUA" ? RS_LIST : [ctx.effectiveRs]).map((rs) => {
+              const p = ctx.data.plans.find((x: Row) => x.hospitalCode === rs && x.year === year);
+              return (
+                <Chip key={rs} tone={p ? statusTone(p.status) : undefined}>
+                  {rs} {year}: {p ? `${p.status}${p.approvedBy ? ` oleh ${p.approvedBy}` : ""}` : "belum dibuat"}
+                </Chip>
+              );
+            })}
+          </div>
         </div>
         {weekLoad.length > 0 && (
           <div className="mt-4">
@@ -1681,7 +1720,7 @@ function Peralatan({ ctx }: { ctx: Ctx }) {
                   {e.redundantGroup && <> · redundan: {e.redundantGroup}</>}</dd></div>
                 {e.suspendReason && <div className="col-span-2 text-[var(--warn)]"><dt>Alasan penangguhan</dt><dd className="font-semibold">{e.suspendReason}</dd></div>}
                 <div className="col-span-2"><dt className="text-[var(--dim)]">PM minggu ini</dt>
-                  <dd className="font-semibold">{weekPm.length ? weekPm.map((s: Row) => `${s.frequency} (${s.status})`).join(", ") : "Tidak ada"}</dd></div>
+                  <dd className="font-semibold">{weekPm.length ? weekPm.map((s: Row) => `${s.frequency} (${displayStatus(s)})`).join(", ") : "Tidak ada"}</dd></div>
               </dl>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 <button type="button" className="btn btn-sm" onClick={() => ctx.setDetailEqId(e.id)}>Halaman Alat</button>
@@ -1810,7 +1849,7 @@ function EquipmentDetail({ ctx, equipmentId, onClose }: { ctx: Ctx; equipmentId:
           <div className="mt-1 space-y-1.5">
             {weekPm.map((s: Row) => (
               <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-[var(--surface2)] p-2 text-sm">
-                <span className="font-semibold">PM {s.frequency}</span><Chip tone={statusTone(s.status)}>{s.status}</Chip>
+                <span className="font-semibold">PM {s.frequency}</span><Chip tone={statusTone(displayStatus(s))}>{displayStatus(s)}</Chip>
                 <span className="text-[var(--dim)]">teknisi {userOf(ctx, s.technicianId)?.name ?? "belum ditetapkan"} · batas {fmtDate(s.weekEnd)}</span>
                 <button type="button" className="btn btn-sm ml-auto" disabled={s.status === "Selesai" || s.status === "Ditangguhkan"}
                   onClick={() => { onClose(); ctx.setFormScheduleId(s.id); ctx.setView("formpm"); }}>Buka Form PM</button>
@@ -2119,7 +2158,7 @@ function FormPm({ ctx }: { ctx: Ctx }) {
   const mySchedules = ctx.data.schedules.filter((s: Row) =>
     s.status !== "Selesai" && s.status !== "Ditangguhkan"
     && inRs(ctx, eqOf(ctx, s.equipmentId)?.hospitalCode ?? "")
-    && (ctx.role !== "Teknisi FMS" || s.technicianId === ctx.currentUser?.id || !s.technicianId))
+    && (ctx.role !== "Teknisi FMS" || s.technicianId === ctx.currentUser?.id))
     .sort((a: Row, b: Row) => a.weekStart.localeCompare(b.weekStart) || (a.plannedDate || "").localeCompare(b.plannedDate || ""));
   const [scheduleId, setScheduleId] = useState(0);
   const wantedId = scheduleId || ctx.formScheduleId;
@@ -2233,10 +2272,11 @@ function FormPm({ ctx }: { ctx: Ctx }) {
     }
   };
 
+  const ownResult = (r: Row) => ctx.role !== "Teknisi FMS" || r.technicianId === ctx.currentUser?.id;
   const pending = ctx.data.results.filter((r: Row) =>
-    r.verificationStatus === "Menunggu Verifikasi" && inRs(ctx, eqOf(ctx, r.equipmentId)?.hospitalCode ?? ""));
+    r.verificationStatus === "Menunggu Verifikasi" && inRs(ctx, eqOf(ctx, r.equipmentId)?.hospitalCode ?? "") && ownResult(r));
   const recent = ctx.data.results.filter((r: Row) => r.verificationStatus !== "Menunggu Verifikasi"
-    && inRs(ctx, eqOf(ctx, r.equipmentId)?.hospitalCode ?? "")).slice(0, 12);
+    && inRs(ctx, eqOf(ctx, r.equipmentId)?.hospitalCode ?? "") && ownResult(r)).slice(0, 12);
 
   return (
     <div className="mt-4 space-y-4">
@@ -2246,7 +2286,7 @@ function FormPm({ ctx }: { ctx: Ctx }) {
           <Chip tone={online ? "good" : "bad"}>{online ? "Online" : "Offline — draf tersimpan di HP"}</Chip>
         </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <Field label={ctx.role === "Teknisi FMS" ? "Pekerjaan PM saya / belum dibagi" : "Pilih pekerjaan PM"}>
+          <Field label={ctx.role === "Teknisi FMS" ? `Pekerjaan PM saya di ${ctx.effectiveRs} (tugas sendiri saja)` : "Pilih pekerjaan PM"}>
             <select aria-label="Pilih jadwal PM" value={activeId} onChange={(e) => { setScheduleId(Number(e.target.value)); ctx.setFormScheduleId(Number(e.target.value)); }}>
               {mySchedules.length === 0 && <option value={0}>Tidak ada PM terbuka</option>}
               {mySchedules.map((s: Row) => {
@@ -2698,9 +2738,17 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
           <Field label="Peralatan">
             <select aria-label="Pilih peralatan riwayat" value={activeId}
               onChange={(e) => { setEqId(Number(e.target.value)); ctx.setHistoryEqId(Number(e.target.value)); }}>
-              {ctx.data.equipment.filter((e: Row) => inRs(ctx, e.hospitalCode)).map((e: Row) => (
-                <option key={e.id} value={e.id}>{e.assetId} — {e.name} ({e.hospitalCode})</option>
-              ))}
+              {(ctx.effectiveRs === "SEMUA" ? RS_LIST : [ctx.effectiveRs]).map((rs) => {
+                const rowsRs = scopedEq.filter((e: Row) => e.hospitalCode === rs);
+                if (!rowsRs.length) return null;
+                return (
+                  <optgroup key={rs} label={rs}>
+                    {rowsRs.map((e: Row) => (
+                      <option key={e.id} value={e.id}>{e.hospitalCode} · {e.assetId} — {e.name}</option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </Field>
           <Field label="Jenis pekerjaan">
@@ -2811,15 +2859,14 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
 
 function Laporan({ ctx }: { ctx: Ctx }) {
   const [month, setMonth] = useState(TODAY.slice(0, 7));
-  const [rs, setRs] = useState(ctx.effectiveRs === "SEMUA" ? "MHKN" : ctx.effectiveRs);
+  const [rs, setRs] = useState(ctx.effectiveRs);
   const [sortKey, setSortKey] = useState<"peralatan" | "minggu" | "status" | "teknisi">("minggu");
   const [sortDir, setSortDir] = useState<SortDirection>("asc");
   const [page, setPage] = useState(1);
-  useEffect(() => {
-    if (ctx.effectiveRs !== "SEMUA") setRs(ctx.effectiveRs);
-  }, [ctx.effectiveRs]);
+  useEffect(() => { setRs(ctx.effectiveRs); }, [ctx.effectiveRs]);
+  const rsLabel = rs === "SEMUA" ? "Semua RS (8)" : rs;
   const monthSchedules = ctx.data.schedules.filter((s: Row) =>
-    s.weekStart.startsWith(month) && eqOf(ctx, s.equipmentId)?.hospitalCode === rs);
+    s.weekStart.startsWith(month) && (rs === "SEMUA" || eqOf(ctx, s.equipmentId)?.hospitalCode === rs));
   const c = complianceOf(ctx, monthSchedules);
   const target = Number(setting(ctx, "target_kepatuhan", "95"));
   const toggleSort = (key: typeof sortKey) => {
@@ -2846,7 +2893,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
       eq?.assetId ?? "-", eq?.name ?? "-", eq?.category ?? "-", sop?.noSop ?? "-", s.frequency,
       fmtDate(s.originalWeekStart), fmtDate(s.weekStart), s.plannedDate ? fmtDate(s.plannedDate) : "-",
       userOf(ctx, s.technicianId)?.name ?? "Belum dibagi",
-      isOverdue(s) ? "Terlambat" : s.status, res ? fmtDateTime(res.finishedAt) : "-",
+      isOverdue(s) ? "Terlambat" : displayStatus(s), res ? fmtDateTime(res.finishedAt) : "-",
       res?.verificationStatus ?? "-", res?.verifier || "-",
       portals.map((p: Row) => `${p.number} (${p.status})`).join(", ") || "-",
     ];
@@ -2890,9 +2937,9 @@ function Laporan({ ctx }: { ctx: Ctx }) {
 
   const suspendedCount = monthSchedules.filter((s: Row) => s.status === "Ditangguhkan").length;
   const notDue = monthSchedules.length - c.total - suspendedCount;
-  const reportTitle = `Laporan PM ${rs} — ${monthLabel(month)}`;
+  const reportTitle = `Laporan PM ${rsLabel} — ${monthLabel(month)}`;
   const reportMeta = [
-    `Rumah sakit: ${rs} · Periode: ${monthLabel(month)} (berdasarkan Senin minggu jadwal)`,
+    `Cakupan: ${rsLabel} · Periode: ${monthLabel(month)} (berdasarkan Senin minggu jadwal) · kepatuhan hanya PM jatuh tempo`,
     `Kepatuhan ${c.total ? fmtPct(c.compliance) : "-"} (target ≥${fmtPct(target)}): ${c.onTime}/${c.total} PM jatuh tempo selesai tepat minggu · ${c.done} selesai termasuk terlambat · ${c.late} terlambat · ${notDue} belum jatuh tempo · ${suspendedCount} ditangguhkan dari ${monthSchedules.length} PM terjadwal`,
   ];
   const dictionary: [string, string, string][] = [
@@ -2916,11 +2963,11 @@ function Laporan({ ctx }: { ctx: Ctx }) {
         <h3 className="font-extrabold">Laporan bulanan per rumah sakit (KF-27)</h3>
         <p className="text-sm text-[var(--dim)]">Untuk bahan MONEV dan telusur akreditasi JCI/STARKES: siapa mengerjakan, kapan, SOP & form revisi berapa, siapa memverifikasi.</p>
         <div className="mt-3 grid gap-2 sm:grid-cols-4">
-          <Field label="Rumah sakit (satu RS)"><select aria-label="RS laporan" value={rs} disabled={!ctx.isCorporateScope} onChange={(e) => { setRs(e.target.value); setPage(1); }}>{RS_LIST.map((r) => <option key={r}>{r}</option>)}</select></Field>
+          <Field label="Rumah sakit"><select aria-label="RS laporan" value={rs} disabled={!ctx.isCorporateScope} onChange={(e) => { setRs(e.target.value); setPage(1); }}><option value="SEMUA">Semua RS (8)</option>{RS_LIST.map((r) => <option key={r}>{r}</option>)}</select></Field>
           <Field label="Bulan"><input type="month" aria-label="Bulan laporan" value={month} onChange={(e) => { if (e.target.value) { setMonth(e.target.value); setPage(1); } }} /></Field>
           <div className="flex items-end"><button type="button" className="btn w-full" onClick={() => {
             downloadXlsx(`laporan-pm-${rs}-${month}.xlsx`, reportTitle, headers, reportRows(), reportMeta);
-            ctx.setNotice(`Laporan Excel ${rs} ${monthLabel(month)} terunduh: ${monthSchedules.length} pekerjaan, kepatuhan ${fmtPct(c.compliance)}.`);
+            ctx.setNotice(`Laporan Excel ${rsLabel} ${monthLabel(month)} terunduh: ${monthSchedules.length} pekerjaan, kepatuhan ${fmtPct(c.compliance)}.`);
           }}><FileSpreadsheet size={15} /> Unduh Excel</button></div>
           <div className="flex items-end"><button type="button" className="btn btn-navy w-full" onClick={() => {
             downloadPdf(`laporan-pm-${rs}-${month}.pdf`, reportTitle, [
@@ -2930,8 +2977,8 @@ function Laporan({ ctx }: { ctx: Ctx }) {
               ...(monthSchedules.length
                 ? reportRows().map((r) => r.join(" | "))
                 : ["Tidak ada jadwal PM pada bulan dan RS ini."]),
-            ], { landscape: true, subtitle: `Sistem PM FMS MHG - Laporan Bulanan ${rs}` });
-            ctx.setNotice(`Laporan PDF ${rs} ${monthLabel(month)} terunduh.`);
+            ], { landscape: true, subtitle: `Sistem PM FMS MHG - Laporan Bulanan ${rsLabel}` });
+            ctx.setNotice(`Laporan PDF ${rsLabel} ${monthLabel(month)} terunduh.`);
           }}><FileText size={15} /> Unduh PDF</button></div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -2942,7 +2989,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
           <Chip>{notDue} belum jatuh tempo</Chip>
           {suspendedCount > 0 && <Chip tone="warn">{suspendedCount} ditangguhkan</Chip>}
         </div>
-        <p className="mt-2 text-xs text-[var(--dim)]">Tabel layar dapat diurutkan dari judul kolom dan dibagi per halaman; file Excel/PDF/CSV selalu memuat semua {monthSchedules.length} pekerjaan bulan ini.</p>
+        <p className="mt-2 text-xs font-semibold text-[var(--dim)]" role="status">Cakupan Laporan: {rsLabel} · {monthLabel(month)} (berdasarkan Senin minggu jadwal) · kepatuhan {c.total ? fmtPct(c.compliance) : "—"} dari {c.onTime}/{c.total} PM jatuh tempo. Samakan RS dan periode dengan filter Dashboard agar angka KPI dan Laporan identik. Tabel layar dapat diurutkan dan dibagi per halaman; file Excel/PDF/CSV selalu memuat semua {monthSchedules.length} pekerjaan bulan ini.</p>
         <div className="mt-3 space-y-2 sm:hidden">
           {pageRows.map((s: Row) => {
             const eq = eqOf(ctx, s.equipmentId);
@@ -2952,7 +2999,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
               <div key={s.id} className="rounded-xl border border-[var(--border)] p-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-bold">{eq?.name}</span>
-                  <Chip tone={statusTone(isOverdue(s) ? "Terlambat" : s.status)}>{isOverdue(s) ? "Terlambat" : s.status}</Chip>
+                  <Chip tone={statusTone(isOverdue(s) ? "Terlambat" : displayStatus(s))}>{isOverdue(s) ? "Terlambat" : displayStatus(s)}</Chip>
                   <Chip>{s.frequency}</Chip>
                 </div>
                 <p className="mono mt-0.5 text-xs text-[var(--dim)]">{eq?.assetId}</p>
@@ -2966,7 +3013,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
         </div>
         <div className="mt-3 hidden max-h-[560px] overflow-auto sm:block">
           <table className="data min-w-[760px]">
-            <caption className="sr-only">Laporan PM {rs} {monthLabel(month)}: {monthSchedules.length} pekerjaan terjadwal</caption>
+            <caption className="sr-only">Laporan PM {rsLabel} {monthLabel(month)}: {monthSchedules.length} pekerjaan terjadwal</caption>
             <thead><tr>
               <SortHeader label="Peralatan" active={sortKey === "peralatan"} direction={sortDir} onSort={() => toggleSort("peralatan")} />
               <th scope="col">Frekuensi</th>
@@ -2984,7 +3031,7 @@ function Laporan({ ctx }: { ctx: Ctx }) {
                     <td><span className="font-semibold">{eq?.name}</span><span className="mono block text-xs text-[var(--dim)]">{eq?.assetId}</span></td>
                     <td>{s.frequency}</td><td>{fmtDate(s.weekStart)}</td>
                     <td>{userOf(ctx, s.technicianId)?.name ?? "belum dibagi"}</td>
-                    <td><Chip tone={statusTone(isOverdue(s) ? "Terlambat" : s.status)}>{isOverdue(s) ? "Terlambat" : s.status}</Chip></td>
+                    <td><Chip tone={statusTone(isOverdue(s) ? "Terlambat" : displayStatus(s))}>{isOverdue(s) ? "Terlambat" : displayStatus(s)}</Chip></td>
                     <td>{res?.verificationStatus ?? "-"}</td>
                     <td className="mono text-xs">{ctx.data.portals.filter((p: Row) => p.resultId === res?.id).map((p: Row) => p.number).join(", ") || "-"}</td>
                   </tr>
@@ -3015,15 +3062,15 @@ function Laporan({ ctx }: { ctx: Ctx }) {
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="btn" onClick={structuredJson}><Download size={15} /> Ekspor JSON Hasil PM</button>
           <button type="button" className="btn btn-ghost" onClick={() => {
-            download(`rekap-pm-${rs}-${month}.csv`, csvOf(headers, reportRows(), [
+            download(`rekap-pm-${rs === "SEMUA" ? "semua-rs" : rs}-${month}.csv`, csvOf(headers, reportRows(), [
               ["Judul", reportTitle],
-              ["Rumah sakit", rs],
+              ["Cakupan rumah sakit", rsLabel],
               ["Periode", `${monthLabel(month)} (berdasarkan Senin minggu jadwal)`],
               ["Ringkasan", reportMeta[1] ?? ""],
               ["Dicetak", `${fmtDateTime(new Date().toISOString())} WIB`],
             ]), "text/csv;charset=utf-8");
-            ctx.setNotice(`Rekap CSV ${rs} ${monthLabel(month)} terunduh.`);
-          }}><Download size={15} /> Rekap CSV Bulanan {rs}</button>
+            ctx.setNotice(`Rekap CSV ${rsLabel} ${monthLabel(month)} terunduh.`);
+          }}><Download size={15} /> Rekap CSV Bulanan {rsLabel}</button>
           <button type="button" className="btn btn-ghost" onClick={() => {
             download("kamus-data-pm-fms.csv", csvOf(["Field", "Arti", "Contoh"], dictionary), "text/csv;charset=utf-8");
           }}><BookOpen size={15} /> Kamus Data (CSV)</button>
@@ -3253,6 +3300,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                 ["KF-20–25 Form PM HP, foto kamera, draf offline, verifikasi, form terkunci", "Gagal: kirim ganda & item kosong lolos, foto rusak menyisakan hasil yatim, form terkunci bisa dibatalkan, tombol batalkan belum ada", "Lulus regresi"],
                 ["KF-26–33 Temuan No/abnormal jadi portal, coba ulang, status portal, alat tidak beroperasi", "Gagal: coba ulang portal terkirim lolos, tutup portal mengaktifkan alat padahal portal lain masih terbuka", "Lulus regresi"],
                 ["KF-34–37 Dashboard KPI filter/tren/top-10, laporan Excel/PDF, riwayat MTBF/MTTR, ekspor JSON/CSV + kamus data", "Gagal: sebagian KPI mengabaikan filter, riwayat menampilkan alat RS lain, laporan/JSON bisa lintas RS", "Lulus regresi"],
+                ["Tes Chrome versi live publik (17 Des 2026): label QR, dropdown Riwayat, filter kategori Dashboard, batas teknisi, status Belum dibagi, pencarian global, log notifikasi, KPI Dashboard vs Laporan, badge SOP, label Dibagi oleh, rencana tahunan per RS, Excel .xlsx & PDF unduh langsung", "Gagal di versi statis: QR hanya teks, dropdown Riwayat salah alat, filter kategori tidak menyaring KPI/tabel, teknisi & penugasan lintas RS belum dibatasi, tanpa tanggal tetap Terjadwal, pencarian terpotong, jumlah log notifikasi tidak cocok, KPI beda tanpa label cakupan, badge SOP oval vertikal, rencana tahunan tidak mengikuti filter RS", "Semua diperbaiki & lulus regresi"],
                 ["Pengguna, peran per RS, audit trail, pengaturan, hak cipta, terang/gelap, HP/desktop", "Gagal: hapus pengguna berriwayat, email dobel/tak valid, ambang eskalasi terbalik, hapus tanpa konfirmasi", "Lulus regresi"],
                 ["AUDIT ULANG MENYELURUH (setelah loop kerapihan): KF-01–37, 10 menu, filter, CRUD, file, HP/desktop terang/gelap", "Gagal (baru): KPI dashboard/riwayat sebagian mengabaikan filter & tampil 100%/0 hari menyesatkan; jadwal ulang ke masa lalu, RS tak dikenal, peran/RS pengguna, kategori SOP tak cocok, status/risiko import, SOP tanpa no form/satuan, portal closed dibuka lagi & downtime diturunkan lolos; penugasan bisa ke hari blackout; PM harian/mingguan kurang; angka 12abc, verifikasi diri sendiri & kembalikan tanpa catatan lolos; lokasi Lt 5 Lt 5; PDF kehilangan kolom; label QR terbatas 60; font web gagal offline", "Semua diperbaiki & lulus regresi audit ulang"],
               ] as [string, string, string][]).map(([matriks, awal, akhir]) => (
@@ -3444,7 +3492,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
               <option value="">—</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
             <Field label="Shift"><select aria-label="Shift pengguna" value={userForm.shift} onChange={(e) => setUserForm({ ...userForm, shift: e.target.value })}>
               <option>Pagi</option><option>Siang</option><option>Malam</option></select></Field>
-            <Field label="Email kantor (kanal notifikasi)"><input {...FIELDS.saveUser.email} aria-label="Email pengguna" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} placeholder="nama@example.com" /></Field>
+            <Field label="Email kantor (kanal notifikasi)"><input {...FIELDS.saveUser.email} aria-label="Email pengguna" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} placeholder="nama@mayapadahospital.com" /></Field>
             <label className="flex items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={userForm.active} style={{ width: 18 }}
                 onChange={(e) => setUserForm({ ...userForm, active: e.target.checked })} /> Akun aktif
