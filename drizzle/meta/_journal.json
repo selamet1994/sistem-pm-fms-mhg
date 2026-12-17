@@ -22,6 +22,13 @@
       "when": 1797498250811,
       "tag": "0003_bersihkan_penugasan_lintas_rs_v2026_12_17_2",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797502488804,
+      "tag": "0004_audit_total_peran_it_dan_pengguna_8_rs_v2026_12_17_5",
+      "breakpoints": true
     }
   ]
 }

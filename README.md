@@ -4,7 +4,7 @@ Web **preventive maintenance (PM) FMS rumah sakit** untuk MHG (Mayapada Healthca
 
 > © 2026 Selamet Efendi MHKN. Lihat [LICENSE](LICENSE).
 >
-> Versi **2026.12.17-4** — tampilan sederhana elegan teknologi masa depan terpasang di web live statis dan source artifact: navy-putih-abu lembut, aksen cyan/emas sangat tipis, hero ringkas dengan ring kepatuhan, KPI bersih, sidebar/topbar/dock HP sederhana premium, tanpa aurora/glow/grid berlebihan. Seluruh perbaikan v2026.12.17-2 dipertahankan: penanda versi terlihat, peran teknisi dibatasi RS sendiri dan tugasnya, penugasan lintas RS ditolak, status Belum dibagi tanpa teknisi/hari, filter teknisi konsisten di seluruh KPI dashboard, pencarian global dropdown hasil, dropdown peralatan menampilkan nama, label MTTR per alat, badge status tidak meregang, dan label QR gambar asli.
+> Versi **2026.12.17-6** — rombakan visual menyeluruh: rel ikon navigasi, header bar tipis, hero editorial terang dengan angka serif + strip 8 RS, kategori strip segmen, KPI grid metrik ber-sekat, tabel header navy, form isian penuh, dialog pita navy, tombol pil, dan dock HP kaca putih, mode terang & gelap; lulus audit visual tiap menu di desktop & HP. Seluruh perbaikan audit total v2026.12.17-5 dipertahankan: peran IT (total 7 peran), data bootstrap dibatasi per peran/RS, menu Pelapor/Pemantau/Teknisi dibatasi, Kadep tidak bisa membuat akun corporate atau mengubah pengaturan global, notifikasi penugasan ringkas, usulan sistem terkirim otomatis melewati batas Kanit, pekerjaan overdue bisa dibagi ulang, konfirmasi QR wajib, tanda tangan, antrean kirim offline, alasan N/A, kepatuhan hanya menghitung form terverifikasi, grup redundan tidak tabrakan minggu, impor dengan tahun/kapasitas/redundan, serta pengguna CONTOH lengkap 8 RS (Kadep, Kanit, dan teknisi 4 grup keahlian per RS) lewat migrasi `drizzle/0004_audit_total_peran_it_dan_pengguna_8_rs_v2026_12_17_5.sql`. Perbaikan v2026.12.17-2/-4 juga dipertahankan: penanda versi terlihat, peran teknisi dibatasi RS sendiri dan tugasnya, penugasan lintas RS ditolak, status Belum dibagi tanpa teknisi/hari, filter teknisi konsisten di seluruh KPI dashboard, pencarian global dropdown hasil, dropdown peralatan menampilkan nama, label MTTR per alat, badge status tidak meregang, label QR gambar asli, dan tampilan navy-putih-abu lembut aksen cyan/emas sangat tipis tanpa aurora/glow/grid berlebihan.
 
 ## Fitur
 
@@ -19,7 +19,7 @@ Delapan modul tahap 1:
 7. **Portal korektif otomatis** — jawaban **No** atau nilai abnormal otomatis membuka tiket portal korektif; status, downtime, dan sinkronisasi tercatat.
 8. **Riwayat & dashboard KPI** — riwayat PM/perbaikan per peralatan (termasuk MTBF/MTTR), KPI kepatuhan per rumah sakit, kategori, dan teknisi, tren bulanan, laporan Excel/PDF, ekspor CSV/JSON, serta audit trail.
 
-Tampilan sederhana elegan navy-putih-abu dengan aksen cyan/emas sangat tipis, mode terang/gelap, pencarian global **Ctrl+K**, tabel sortir/filter/pagination, dan aksesibilitas mengikuti WCAG 2.2 AA.
+Tampilan rombakan v2026.12.17-6: rel ikon navigasi, hero editorial terang angka serif + strip 8 RS, KPI grid metrik ber-sekat, tabel header navy, navy-putih-abu aksen cyan/emas sangat tipis, mode terang/gelap, pencarian global **Ctrl+K**, tabel sortir/filter/pagination, dan aksesibilitas mengikuti WCAG 2.2 AA.
 
 ## Data contoh
 
@@ -41,7 +41,7 @@ client/
     App.tsx             Seluruh antarmuka (menu, form, dashboard)
     api.ts              Klien RPC bertipe ke server actions
     reporting.ts        Pembuatan laporan Excel/PDF/CSV/JSON & label QR
-    theme.css           Design token & gaya v2026.12.17-4 (navy/putih/abu, cyan/emas tipis, terang/gelap)
+    theme.css           Design token & gaya v2026.12.17-6 (rombakan visual: rel ikon, hero editorial, KPI ber-sekat, terang/gelap)
     main.tsx            Titik masuk React
 server/
   src/

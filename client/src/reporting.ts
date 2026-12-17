@@ -150,7 +150,7 @@ export function xlsxOf(title: string, headers: string[], rows: Cell[][], meta: s
     const longest = Math.max(h.length, ...rows.map((r) => cellText(r[i]).length));
     return Math.min(44, Math.max(13, longest + 2));
   });
-  const metaLines = [...meta, `Dicetak ${fmtDateTime(new Date().toISOString())} WIB · Sistem PM FMS MHG v2026.12.17-4 · © 2026 Selamet Efendi MHKN`];
+  const metaLines = [...meta, `Dicetak ${fmtDateTime(new Date().toISOString())} WIB · Sistem PM FMS MHG v2026.12.17-5 · © 2026 Selamet Efendi MHKN`];
   const headerRow = metaLines.length + 3;
   const lastCol = colName(headers.length - 1);
   const landscape = headers.length > 7;
@@ -308,7 +308,7 @@ export function pdfOf(title: string, lines: string[], opts: { landscape?: boolea
       ...subtitleLines.map((l, j) => `BT /F1 8 Tf 42 ${top - titleLines.length * (titleSize + 3) - j * 11} Td (${pdfText(l)}${j === subtitleLines.length - 1 ? ` - dicetak ${pdfText(printed)} WIB - halaman ${i + 1}/${pages.length}` : ""}) Tj ET`),
       `0.72 0.59 0.36 RG 1.2 w 42 ${ruleY} m ${pageW - 42} ${ruleY} l S`,
       ...pageLines.map((l, j) => `BT /F1 9.5 Tf 42 ${ruleY - 20 - j * 15} Td (${pdfText(l)}) Tj ET`),
-      `BT /F1 8 Tf 42 30 Td ((c) 2026 Selamet Efendi MHKN - v2026.12.17-4) Tj ET`,
+      `BT /F1 8 Tf 42 30 Td ((c) 2026 Selamet Efendi MHKN - v2026.12.17-5) Tj ET`,
     ].join("\n");
     add(`${pageIds[i]} 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${pageW} ${pageH}]/Resources<</Font<</F1 3 0 R>>>>/Contents ${contentId} 0 R>>endobj\n`);
     add(`${contentId} 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream endobj\n`);

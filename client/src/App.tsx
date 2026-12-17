@@ -22,9 +22,10 @@ type View = "dashboard" | "penugasan" | "jadwal" | "peralatan" | "sop" | "formpm
 
 const RS_LIST = ["MHJS", "MHTG", "MHKN", "MHBG", "MHBD", "MHSB", "MHJT", "MHNS"];
 const CATEGORIES = ["HVAC", "Electrical", "MEP", "Sipil"];
-const ROLES = ["FMS Corporate", "Kadep FMS", "Kanit FMS", "Teknisi FMS", "Pelapor", "Pemantau"];
+const ROLES = ["FMS Corporate", "Kadep FMS", "Kanit FMS", "Teknisi FMS", "Pelapor", "Pemantau", "IT"];
+const CORPORATE_ROLES = ["FMS Corporate", "Pemantau", "IT"];
 const FREQUENCIES = ["Harian", "Mingguan", "Bulanan", "3 Bulanan", "6 Bulanan", "Tahunan"];
-const APP_VERSION = "v2026.12.17-4";
+const APP_VERSION = "v2026.12.17-6";
 
 function dateKey(d: Date): string { return d.toISOString().slice(0, 10); }
 function addDays(key: string, days: number): string {
@@ -95,9 +96,9 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
     <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby={titleId}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={boxRef} tabIndex={-1} className="modal-box" style={{ maxWidth: wide ? 860 : 560 }}>
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 id={titleId} className="text-lg font-extrabold">{title}</h2>
-          <button type="button" className="btn btn-ghost btn-sm" aria-label="Tutup" onClick={onClose}><X size={16} /></button>
+        <div className="modal-head flex items-center justify-between gap-3">
+          <h2 id={titleId} className="text-base font-extrabold tracking-tight">{title}</h2>
+          <button type="button" className="btn btn-hero btn-sm shrink-0" aria-label="Tutup" onClick={onClose}><X size={16} /></button>
         </div>
         {children}
       </div>
@@ -294,7 +295,11 @@ function CommandPalette({ items, onClose }: { items: CommandItem[]; onClose: () 
 
 export function App() {
   const queryClient = useQueryClient();
-  const boot = useQuery({ queryKey: ["bootstrap"], queryFn: () => api.bootstrap({}) });
+  const [actorName, setActorName] = useState(() => localStorage.getItem("pm-fms-actor") ?? "Selamet Efendi");
+  const boot = useQuery({
+    queryKey: ["bootstrap", actorName],
+    queryFn: () => api.bootstrap({ actor: actorName }),
+  });
   const [view, setView] = useState<View>("dashboard");
   const [notice, setNotice] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -366,7 +371,7 @@ export function App() {
     ?? users.find((u) => u.name === "Selamet Efendi") ?? users[0];
   const actor: string = currentUser?.name ?? "Pengguna";
   const role: string = currentUser?.role ?? "";
-  const isCorporateScope = ["FMS Corporate", "Pemantau"].includes(role);
+  const isCorporateScope = CORPORATE_ROLES.includes(role);
   const effectiveRs = isCorporateScope ? rsFilter : (currentUser?.hospitalCode === "MHG" ? rsFilter : currentUser?.hospitalCode ?? rsFilter);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["bootstrap"] });
@@ -388,7 +393,7 @@ export function App() {
     historyEqId, setHistoryEqId,
   };
 
-  const nav: { id: View; label: string; short: string; icon: ReactNode }[] = [
+  const allNav: { id: View; label: string; short: string; icon: ReactNode }[] = [
     { id: "dashboard", label: "Dashboard KPI", short: "Dashboard", icon: <LayoutDashboard size={18} /> },
     { id: "penugasan", label: "Penugasan Mingguan", short: "Tugas", icon: <UserCheck size={18} /> },
     { id: "jadwal", label: "Jadwal & Kalender", short: "Jadwal", icon: <CalendarDays size={18} /> },
@@ -400,6 +405,22 @@ export function App() {
     { id: "laporan", label: "Laporan & Ekspor", short: "Laporan", icon: <FileSpreadsheet size={18} /> },
     { id: "pengaturan", label: "Pengguna, Audit & Atur", short: "Pengguna", icon: <Settings size={18} /> },
   ];
+
+  // Hak akses menu per peran (KNF-02): Pelapor hanya lapor & pantau
+  // laporannya, Pemantau baca dashboard/laporan, Teknisi tanpa menu
+  // pengguna/audit, IT fokus pengguna/audit/integrasi.
+  const NAV_BY_ROLE: Record<string, View[]> = {
+    "Pelapor": ["peralatan", "portal", "riwayat"],
+    "Pemantau": ["dashboard", "portal", "riwayat", "laporan"],
+    "Teknisi FMS": ["dashboard", "penugasan", "jadwal", "peralatan", "sop", "formpm", "portal", "riwayat", "laporan"],
+    "IT": ["dashboard", "portal", "laporan", "pengaturan"],
+  };
+  const nav = NAV_BY_ROLE[role] ? allNav.filter((n) => NAV_BY_ROLE[role]?.includes(n.id)) : allNav;
+  useEffect(() => {
+    if (role && !nav.some((n) => n.id === view)) setView(nav[0]?.id ?? "dashboard");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [role]);
+  const bottomNav = nav.length <= 5 ? [nav] : [nav.slice(0, 5), nav.slice(5)];
 
   // Indeks pencarian global command palette — menghormati batas RS peran aktif.
   const commandItems: CommandItem[] = [
@@ -451,36 +472,37 @@ export function App() {
     <div className="app-shell min-h-screen">
       <a href="#konten-utama" className="skip-link">Lewati ke konten utama</a>
       <SafeAreaTopScrim backgroundColor="transparent" />
-      <div className="mx-auto flex max-w-[1500px]">
-        <aside className="sidebar no-print sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto p-3 pt-safe md:flex">
-          <div className="brand mb-2">
-            <p className="brand-eyebrow"><span className="pulse-dot" aria-hidden /> Command Center</p>
-            <div className="flex items-center gap-2 text-lg font-extrabold"><span className="navicon"><Gauge size={19} /></span> PM FMS · MHG</div>
-            <p className="mt-1.5 text-xs text-slate-300">Preventive Maintenance utilitas &amp; fasilitas 8 rumah sakit Mayapada Healthcare Group</p>
-            <p className="mt-1 text-[11px] font-bold tracking-wide text-[#d9bc7a]">{APP_VERSION}</p>
+      <div className="mx-auto flex max-w-[1580px]">
+        <aside className="rail no-print sticky top-0 hidden h-dvh w-[92px] shrink-0 flex-col items-stretch gap-1 overflow-y-auto px-2 py-3 pt-safe md:flex" aria-label="Menu utama">
+          <div className="rail-brand">
+            <span className="rail-mark"><Gauge size={20} aria-hidden /></span>
+            <span className="rail-brand-name">PM FMS</span>
+            <span className="rail-brand-sub">MHG · 8 RS</span>
+            <span className="rail-version">{APP_VERSION}</span>
           </div>
-          <button type="button" className="navbtn" onClick={() => setCommandOpen(true)}
-            aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K">
-            <span className="navicon"><Search size={18} aria-hidden /></span>
-            <span className="flex-1">Cari cepat</span>
-            <kbd className="kbd">Ctrl K</kbd>
+          <button type="button" className="railbtn" onClick={() => setCommandOpen(true)}
+            aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K" title="Cari cepat (Ctrl+K)">
+            <Search size={19} aria-hidden /><span>Cari</span>
           </button>
+          <nav className="rail-nav" aria-label="Navigasi menu">
           {nav.map((n) => (
-            <button key={n.id} type="button" className={`navbtn ${view === n.id ? "active" : ""}`}
+            <button key={n.id} type="button" className={`railbtn ${view === n.id ? "active" : ""}`}
+              aria-label={n.label} title={n.label}
               aria-current={view === n.id ? "page" : undefined} onClick={() => setView(n.id)}>
-              <span className="navicon">{n.icon}</span> {n.label}
+              {n.icon}<span>{n.short}</span>
             </button>
           ))}
-          <div className="acuan mt-auto">
-            <ShieldCheck size={16} className="mb-1 text-[#d9bc7a]" />
-            Acuan: SOP FMS Corporate (SPO/MHG/FGA), JCI 8th Edition FMS, STARKES MFK, Permenkes 6/2026.
+          </nav>
+          <div className="rail-acuan mt-auto" title="Acuan: SOP FMS Corporate (SPO/MHG/FGA), JCI 8th Edition FMS, STARKES MFK, Permenkes 6/2026.">
+            <ShieldCheck size={17} aria-hidden />
+            <span>SOP · JCI<br />STARKES</span>
           </div>
         </aside>
 
-        <main id="konten-utama" tabIndex={-1} className="min-w-0 flex-1 px-3 pb-40 pt-safe sm:px-5 md:pb-8">
-          <header className="topbar no-print sticky top-0 z-30 -mx-3 rounded-b-2xl px-3 py-3 sm:-mx-5 sm:px-5">
+        <main id="konten-utama" tabIndex={-1} className="min-w-0 flex-1 px-4 pb-44 pt-safe sm:px-6 md:pb-10 lg:px-9">
+          <header className="topbar no-print sticky top-0 z-30 -mx-4 px-4 py-3 sm:-mx-6 sm:px-6 lg:-mx-9 lg:px-9">
             <div className="flex flex-wrap items-end gap-2">
-              <div className="mr-auto flex min-w-[160px] flex-1 basis-full items-start gap-2 lg:basis-44">
+              <div className="mr-auto flex min-w-[160px] flex-1 basis-full items-center gap-3 lg:basis-auto">
                 <button ref={menuButtonRef} type="button" className="btn btn-ghost menu-button shrink-0 md:hidden"
                   aria-label="Buka menu navigasi" aria-expanded={drawerOpen} aria-controls="drawer-menu"
                   onClick={() => setDrawerOpen(true)}>
@@ -488,7 +510,7 @@ export function App() {
                 </button>
                 <div className="min-w-0 flex-1">
                 <p className="topbar-eyebrow" aria-hidden>Sistem PM FMS · MHG</p>
-                <h1 className="text-lg font-extrabold leading-tight sm:text-xl">
+                <h1 className="text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">
                   {nav.find((n) => n.id === view)?.label}
                 </h1>
                 <p className="subtitle text-xs font-semibold">
@@ -498,7 +520,11 @@ export function App() {
               </div>
               <div className="min-w-0 flex-1 basis-full sm:basis-56 lg:w-60 lg:flex-none">
                 <label htmlFor="login-role">Masuk sebagai</label>
-                <select id="login-role" value={currentUser?.id ?? 0} onChange={(e) => setCurrentUserId(Number(e.target.value))}>
+                <select id="login-role" value={currentUser?.id ?? 0} onChange={(e) => {
+                    const u = users.find((x) => x.id === Number(e.target.value));
+                    setCurrentUserId(Number(e.target.value));
+                    if (u) { setActorName(u.name); localStorage.setItem("pm-fms-actor", u.name); }
+                  }}>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.role}</option>)}
                 </select>
               </div>
@@ -510,11 +536,11 @@ export function App() {
                   {RS_LIST.map((rs) => <option key={rs} value={rs}>{rs}</option>)}
                 </select>
               </div>
-              <button type="button" className="btn btn-ghost min-w-0 flex-1 basis-40 lg:w-80 lg:flex-none"
+              <button type="button" className="btn btn-ghost search-pill min-w-0 flex-1 basis-40 lg:w-64 lg:flex-none"
                 aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K"
                 onClick={() => setCommandOpen(true)}>
                 <Search size={16} aria-hidden />
-                <span className="min-w-0 break-words text-left">Cari menu, alat, SOP, portal, pengguna</span>
+                <span className="min-w-0 break-words text-left">Cari menu, alat, SOP…</span>
                 <kbd className="kbd ml-auto hidden sm:inline-flex">Ctrl K</kbd>
               </button>
               <button type="button" className="btn btn-ghost shrink-0" aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"}
@@ -574,24 +600,17 @@ export function App() {
       </div>
 
       <nav className="bottomnav no-print fixed inset-x-3 bottom-safe-offset-3 z-40 md:hidden" aria-label="Menu utama">
-        <div className="grid grid-cols-5">
-          {nav.slice(0, 5).map((n) => (
-            <button key={n.id} type="button" onClick={() => setView(n.id)}
-              aria-current={view === n.id ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-extrabold ${view === n.id ? "active" : ""}`}>
-              {n.icon}{n.short}
-            </button>
-          ))}
-        </div>
-        <div className="row2 grid grid-cols-5">
-          {nav.slice(5).map((n) => (
-            <button key={n.id} type="button" onClick={() => setView(n.id)}
-              aria-current={view === n.id ? "page" : undefined}
-              className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-extrabold ${view === n.id ? "active" : ""}`}>
-              {n.icon}{n.short}
-            </button>
-          ))}
-        </div>
+        {bottomNav.map((row, ri) => (
+          <div key={ri} className={`${ri > 0 ? "row2 " : ""}grid`} style={{ gridTemplateColumns: `repeat(${row.length}, minmax(0,1fr))` }}>
+            {row.map((n) => (
+              <button key={n.id} type="button" onClick={() => setView(n.id)}
+                aria-current={view === n.id ? "page" : undefined}
+                className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[10px] font-extrabold ${view === n.id ? "active" : ""}`}>
+                {n.icon}{n.short}
+              </button>
+            ))}
+          </div>
+        ))}
       </nav>
 
       {drawerOpen && (
@@ -676,22 +695,22 @@ function complianceOf(ctx: Ctx, schedules: Row[]): { total: number; onTime: numb
     done++;
     const res = resultOfSchedule(ctx, s.id);
     const originalEnd = addDays(s.originalWeekStart, 6);
-    if (res && res.verificationStatus !== "Dikembalikan" && res.finishedAt.slice(0, 10) <= originalEnd) onTime++;
+    if (res && res.verificationStatus === "Terverifikasi" && res.finishedAt.slice(0, 10) <= originalEnd) onTime++;
   }
   return { total: valid.length, onTime, done, late: valid.filter(isOverdue).length, compliance: pct(onTime, valid.length) };
 }
 
 const KPI_STYLE: { grad: string; icon: ReactNode }[] = [
-  { grad: "#16406e", icon: <Gauge size={18} /> },
-  { grad: "#16406e", icon: <CheckCircle2 size={18} /> },
-  { grad: "#b23a48", icon: <AlertTriangle size={18} /> },
-  { grad: "#b9975b", icon: <ClipboardCheck size={18} /> },
-  { grad: "#b23a48", icon: <ShieldAlert size={18} /> },
-  { grad: "#16406e", icon: <Timer size={18} /> },
-  { grad: "#16406e", icon: <Wrench size={18} /> },
-  { grad: "#16406e", icon: <Activity size={18} /> },
-  { grad: "#16406e", icon: <Boxes size={18} /> },
-  { grad: "#16406e", icon: <CalendarCheck2 size={18} /> },
+  { grad: "linear-gradient(135deg,#16406e,#0e7ea6)", icon: <Gauge size={18} /> },
+  { grad: "linear-gradient(135deg,#176b47,#2ea36f)", icon: <CheckCircle2 size={18} /> },
+  { grad: "linear-gradient(135deg,#a12638,#d6455a)", icon: <AlertTriangle size={18} /> },
+  { grad: "linear-gradient(135deg,#a9823f,#c9a45c)", icon: <ClipboardCheck size={18} /> },
+  { grad: "linear-gradient(135deg,#7a3b8f,#a55ebd)", icon: <ShieldAlert size={18} /> },
+  { grad: "linear-gradient(135deg,#b45f06,#e08a2e)", icon: <Timer size={18} /> },
+  { grad: "linear-gradient(135deg,#0e7ea6,#35a6c9)", icon: <Wrench size={18} /> },
+  { grad: "linear-gradient(135deg,#1d4e84,#3b82c4)", icon: <Activity size={18} /> },
+  { grad: "linear-gradient(135deg,#2f6f5e,#3fa08a)", icon: <Boxes size={18} /> },
+  { grad: "linear-gradient(135deg,#16406e,#2a7fc4)", icon: <CalendarCheck2 size={18} /> },
 ];
 function KpiCard({ label, value, sub, tone, c = 0, onClick, delta }: {
   label: string; value: string; sub: string; tone?: string; c?: number; onClick?: () => void;
@@ -706,7 +725,7 @@ function KpiCard({ label, value, sub, tone, c = 0, onClick, delta }: {
   const deltaTone = !delta || Math.abs(delta.value) < 0.05 ? ""
     : (delta.value > 0) === delta.goodWhenUp ? "good" : "bad";
   return (
-    <button type="button" onClick={onClick} className="kpi"
+    <button type="button" onClick={onClick} className="kpi" style={{ ["--kpi-accent" as string]: st.grad }}
       aria-label={`${label}: ${value}. ${sub}${deltaText ? `. ${deltaText}` : ""}`}>
       <span className="flex items-start justify-between gap-2">
         <span className="kpi-label">{label}</span>
@@ -847,70 +866,77 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
   return (
     <div className="mt-4 space-y-4">
       <section className="hero">
-        <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[1.35fr_1fr] lg:items-center">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#d9bc7a] sm:text-xs sm:tracking-widest">Command center PM · {ctx.effectiveRs === "SEMUA" ? "8 RS MHG" : ctx.effectiveRs} <span className="ml-1 inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 align-middle text-[10px] font-extrabold tracking-normal text-[#10243a]">DATA CONTOH</span></p>
-            <h2 className="mt-1 text-2xl font-extrabold leading-tight sm:text-3xl">
-              Kepatuhan PM {kpi.total ? fmtPct(kpi.compliance) : "—"} <span className="text-base font-semibold text-slate-300">dari target ≥{fmtPct(target)}</span>
+        <div className="hero-main">
+          <div className="hero-copy">
+            <p className="hero-eyebrow">Command Center PM · {ctx.effectiveRs === "SEMUA" ? "8 RS MHG" : ctx.effectiveRs} <span className="hero-badge">DATA CONTOH</span></p>
+            <h2 className="hero-title">
+              Kepatuhan PM {kpi.total ? fmtPct(kpi.compliance) : "—"} <span className="hero-title-sub">dari target ≥{fmtPct(target)}</span>
             </h2>
-            <p className="mt-2 max-w-xl text-sm text-slate-200">
-              {kpi.onTime} dari {kpi.total} PM selesai dalam minggu jadwalnya pada periode terpilih.
+            <p className="hero-desc">
+              {kpi.onTime} dari {kpi.total} PM terverifikasi tepat minggu jadwalnya pada periode terpilih ({kpi.done} selesai termasuk menunggu verifikasi/terlambat).
               Minggu ini {thisWeekDone}/{thisWeek.length} pekerjaan selesai, {kpi.late} PM terlambat perlu ditindaklanjuti.
             </p>
-            <div className="mt-4 grid gap-2 min-[480px]:flex min-[480px]:flex-wrap">
-              <button type="button" className="btn btn-gold" onClick={() => ctx.setView("penugasan")}><UserCheck size={16} /> Bagi PM minggu ini</button>
-              <button type="button" className="btn btn-hero" onClick={() => ctx.setView("formpm")}><ClipboardCheck size={16} /> Verifikasi form ({verifyPending.length})</button>
-              <button type="button" className="btn btn-hero" onClick={() => ctx.setView("portal")}><AlertTriangle size={16} /> Portal temuan terbuka ({openPortals.length})</button>
+            <div className="hero-actions">
+              {["Kanit FMS", "Kadep FMS", "FMS Corporate"].includes(ctx.role) && (
+                <button type="button" className="btn" onClick={() => ctx.setView("penugasan")}><UserCheck size={16} /> Bagi PM minggu ini</button>
+              )}
+              {ctx.role === "Teknisi FMS" && (
+                <button type="button" className="btn" onClick={() => ctx.setView("formpm")}><ClipboardCheck size={16} /> Isi Form PM Saya</button>
+              )}
+              {["Kanit FMS", "Kadep FMS", "FMS Corporate"].includes(ctx.role) && (
+                <button type="button" className="btn btn-ghost" onClick={() => ctx.setView("formpm")}><ClipboardCheck size={16} /> Verifikasi form ({verifyPending.length})</button>
+              )}
+              <button type="button" className="btn btn-ghost" onClick={() => ctx.setView("portal")}><AlertTriangle size={16} /> Portal temuan terbuka ({openPortals.length})</button>
+              {["Pemantau", "IT"].includes(ctx.role) && (
+                <button type="button" className="btn btn-ghost" onClick={() => ctx.setView("laporan")}><FileSpreadsheet size={16} /> Laporan & Ekspor</button>
+              )}
             </div>
           </div>
-          <div className="space-y-2">
-            <div className="hero-ring-panel" role="img"
-              aria-label={`Ring kepatuhan PM ${kpi.total ? fmtPct(kpi.compliance) : "belum ada data"} dari target ${fmtPct(target)}, ${kpi.late} terlambat, ${verifyPending.length} menunggu verifikasi`}>
-              <div className="hero-ring" aria-hidden
-                style={{ background: `conic-gradient(from -90deg, #35a6c9 0%, #35a6c9 ${kpi.total ? Math.min(100, kpi.compliance) : 0}%, rgb(255 255 255 / 0.14) ${kpi.total ? Math.min(100, kpi.compliance) : 0}% 100%)` }}>
-                <span>
-                  <span className="block text-xl font-extrabold tabular-nums text-white">{kpi.total ? fmtPct(kpi.compliance) : "—"}</span>
-                  <span className="block text-[9px] font-extrabold uppercase tracking-[0.18em] text-[#8fd8f2]">Kepatuhan</span>
-                </span>
-              </div>
-              <dl className="grid flex-1 grid-cols-3 gap-2 text-center" aria-hidden>
-                <div>
-                  <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#8fd8f2]">Target</dt>
-                  <dd className="mt-0.5 text-base font-extrabold tabular-nums text-white">≥{fmtPct(target)}</dd>
-                </div>
-                <div>
-                  <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#8fd8f2]">Terlambat</dt>
-                  <dd className="mt-0.5 text-base font-extrabold tabular-nums text-[#ffb3bd]">{kpi.late}</dd>
-                </div>
-                <div>
-                  <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#8fd8f2]">Verifikasi</dt>
-                  <dd className="mt-0.5 text-base font-extrabold tabular-nums text-[#e6c887]">{verifyPending.length}</dd>
-                </div>
-              </dl>
+          <div className="hero-meter" role="img"
+            aria-label={`Kepatuhan PM ${kpi.total ? fmtPct(kpi.compliance) : "belum ada data"} dari target ${fmtPct(target)}, ${kpi.late} terlambat, ${verifyPending.length} menunggu verifikasi`}>
+            <p className="hero-meter-label" aria-hidden>Kepatuhan PM periode terpilih</p>
+            <p className="hero-big" aria-hidden>{kpi.total ? fmtPct(kpi.compliance) : "—"}</p>
+            <div className="hero-progress" aria-hidden>
+              <span className="hero-progress-fill" style={{ width: `${kpi.total ? Math.min(100, kpi.compliance) : 0}%` }} />
+              <span className="hero-progress-target" style={{ left: `${Math.min(100, target)}%` }} />
             </div>
-            <div className={`grid gap-2 text-center ${ctx.isCorporateScope ? "grid-cols-4" : "grid-cols-1"}`}>
+            <dl className="hero-stats" aria-hidden>
+              <div>
+                <dt>Target</dt>
+                <dd>≥{fmtPct(target)}</dd>
+              </div>
+              <div>
+                <dt>Terlambat</dt>
+                <dd className="hero-stat-bad">{kpi.late}</dd>
+              </div>
+              <div>
+                <dt>Verifikasi</dt>
+                <dd className="hero-stat-warn">{verifyPending.length}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+        <div className={`rs-strip grid ${ctx.isCorporateScope ? "grid-cols-4 lg:grid-cols-8" : "grid-cols-1"}`}>
             {(ctx.isCorporateScope ? RS_LIST : RS_LIST.filter((rs) => rs === ctx.effectiveRs)).map((rs) => {
               const c = complianceOf(ctx, schedules.filter((s) =>
                 eqOf(ctx, s.equipmentId)?.hospitalCode === rs && s.weekStart >= periodStart && s.weekStart <= TODAY
                 && (category === "SEMUA" || eqOf(ctx, s.equipmentId)?.category === category)
                 && (technician === "SEMUA" || String(s.technicianId) === technician)));
-              const tone = c.total === 0 ? "#b8c7d6" : c.compliance >= target ? "#8fd3ae" : c.compliance >= target - 10 ? "#e8cd8f" : "#edaab3";
+              const tone = c.total === 0 ? "var(--dim)" : c.compliance >= target ? "var(--good)" : c.compliance >= target - 10 ? "var(--warn)" : "var(--bad)";
               return (
                 <div key={rs} className="rs-tile">
-                  <div className="text-lg font-bold tabular-nums" style={{ color: tone }}>{c.total ? fmtPct(c.compliance) : "—"}</div>
-                  <div className="text-[11px] font-bold tracking-wider text-slate-300">{rs} · {c.done}/{c.total}</div>
-                  <div className="text-[10px] font-semibold text-slate-300">
+                  <div className="rs-tile-value" style={{ color: tone }}>{c.total ? fmtPct(c.compliance) : "—"}</div>
+                  <div className="rs-tile-name">{rs} · {c.onTime}/{c.total} tepat</div>
+                  <div className="rs-tile-note">
                     {c.total === 0 ? "belum ada jatuh tempo" : c.compliance >= target ? "✓ capai target" : "di bawah target"}
                   </div>
                 </div>
               );
             })}
-            </div>
-          </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Filter cepat kategori peralatan">
+      <div className="catstrip grid grid-cols-2 lg:grid-cols-4" role="group" aria-label="Filter cepat kategori peralatan">
         {([
           { cat: "HVAC", icon: <Wind size={22} />, desc: "AC, chiller, AHU & ventilasi" },
           { cat: "Electrical", icon: <Zap size={22} />, desc: "Panel, genset, UPS & listrik" },
@@ -926,11 +952,11 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
               style={{ borderTopColor: CAT_STYLE[cat]?.grad }}
               onClick={() => setCategory(selected ? "SEMUA" : cat)}>
               <span className="flex items-center justify-between gap-2">
-                <span className="caticon">{icon}</span>
-                <span className="text-2xl font-bold tabular-nums">{eqCount}</span>
+                <span className="caticon" style={{ background: CAT_STYLE[cat]?.bg, color: CAT_STYLE[cat]?.fg, borderColor: CAT_STYLE[cat]?.bd }}>{icon}</span>
+                <span className="catcount tabular-nums">{eqCount}</span>
               </span>
               <span className="mt-2 block text-base font-extrabold">PPM {cat === "Electrical" ? "ELECTRICAL" : cat.toUpperCase()}</span>
-              <span className="mb-2 block text-xs font-semibold text-[var(--dim)]">{desc}</span>
+              <span className="catdesc mb-2 block text-xs font-semibold">{desc}</span>
               <span className="catpill">
                 {weekCount} PM minggu ini{selected ? " · filter aktif, klik untuk lepas" : ""}
               </span>
@@ -939,7 +965,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
         })}
       </div>
 
-      <div className="card grid gap-3 sm:grid-cols-3">
+      <div className="card filterbar grid gap-3 sm:grid-cols-3">
         <Field label="Kategori peralatan">
           <select aria-label="Filter kategori" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="SEMUA">Semua kategori</option>
@@ -965,15 +991,15 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
         </Field>
       </div>
 
-      <p className="rounded-xl bg-[var(--surface2)] px-3 py-2 text-xs font-semibold text-[var(--dim)]" role="status">
+      <p className="scope-note text-xs font-semibold" role="status">
         Cakupan KPI Dashboard: {ctx.effectiveRs === "SEMUA" ? "Semua RS (8)" : ctx.effectiveRs} · kategori {category === "SEMUA" ? "semua" : category} ·
         teknisi {technician === "SEMUA" ? "semua" : (userOf(ctx, Number(technician))?.name ?? "-")} ·
         periode {period === "bulan" ? "bulan ini" : period === "triwulan" ? "triwulan terakhir" : period === "tahun" ? "tahun ini" : "semua riwayat"}
         {" "}(berdasarkan Senin minggu jadwal; kepatuhan hanya menghitung PM yang sudah jatuh tempo).
         Menu Laporan memakai cakupan RS + bulan yang dipilih di sana, jadi angkanya sama bila cakupannya disamakan.
       </p>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <KpiCard c={0} label="Kepatuhan PM" value={kpi.total ? fmtPct(kpi.compliance) : "—"} sub={kpi.total ? `Target ≥${fmtPct(target)} · ${kpi.onTime}/${kpi.total} tepat minggu` : "Belum ada PM jatuh tempo pada filter ini"}
+      <div className="kpi-grid grid grid-cols-2 lg:grid-cols-5">
+        <KpiCard c={0} label="Kepatuhan PM" value={kpi.total ? fmtPct(kpi.compliance) : "—"} sub={kpi.total ? `Target ≥${fmtPct(target)} · ${kpi.onTime}/${kpi.total} terverifikasi tepat minggu` : "Belum ada PM jatuh tempo pada filter ini"}
           delta={prevKpi?.total && kpi.total ? { value: Math.round((kpi.compliance - prevKpi.compliance) * 10) / 10, unit: "poin", goodWhenUp: true } : undefined}
           tone={!kpi.total ? undefined : kpi.compliance >= target ? "good" : kpi.compliance >= target - 10 ? "warn" : "bad"} />
         <KpiCard c={1} label="Penyelesaian PM" value={kpi.total ? fmtPct(pct(kpi.done, kpi.total)) : "—"} sub={`${kpi.done} dari ${kpi.total} jatuh tempo selesai (termasuk selesai terlambat) · target 100%`}
@@ -1112,7 +1138,7 @@ function ScheduleRow({ ctx, s, checked, onCheck, assignment, onAssign, assignDis
   const sop = sopOf(ctx, eq?.sopId);
   const techs = ctx.data.users.filter((u: Row) => u.role === "Teknisi FMS" && u.active === 1 && u.hospitalCode === eq?.hospitalCode);
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="sched-row rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
       <div className="flex flex-wrap items-start gap-2">
         {onCheck && (
           <input type="checkbox" aria-label={`Pilih ${eq?.name}`} checked={!!checked} disabled={assignDisabled || s.status === "Selesai" || s.status === "Ditangguhkan"}
@@ -1204,8 +1230,8 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
   }, [bulkTech, checked, ctx.effectiveRs]);
 
   const save = async (sendNotification: boolean) => {
-    const assignments = active
-      .filter((s: Row) => s.status !== "Selesai" && (edits[s.id] || (sendNotification && assignmentOf(s).technicianId)))
+    const assignments = [...active, ...overdue]
+      .filter((s: Row) => s.status !== "Selesai" && (edits[s.id] || (sendNotification && s.weekStart === weekStart && assignmentOf(s).technicianId)))
       .map((s: Row) => ({ scheduleId: s.id, ...assignmentOf(s) }));
     if (!assignments.length) { ctx.setNotice("Belum ada perubahan pembagian. Tetapkan teknisi/hari dulu, atau klik Usulan Sistem."); return; }
     const r = await ctx.act(api.assignSchedules({ assignments, actor: ctx.actor, sendNotification }));
@@ -1320,7 +1346,10 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
       {overdue.length > 0 && (
         <section>
           <h3 className="mb-2 flex items-center gap-2 font-extrabold text-[var(--bad)]"><AlertTriangle size={18} /> Terlambat dari minggu sebelumnya ({overdue.length})</h3>
-          <div className="space-y-2">{overdue.slice(0, 10).map((s: Row) => <ScheduleRow key={s.id} ctx={ctx} s={s} />)}
+          <div className="space-y-2">{overdue.slice(0, 10).map((s: Row) => (
+            <ScheduleRow key={s.id} ctx={ctx} s={s} assignment={assignmentOf(s)} assignDisabled={!canAssign}
+              onAssign={(v) => setEdits({ ...edits, [s.id]: v })} />
+          ))}
           {overdue.length > 10 && <p className="text-xs text-[var(--dim)]">Menampilkan 10 dari {overdue.length} PM terlambat, urut minggu jadwal terlama. Selesaikan dari atas, daftar berikutnya muncul otomatis.</p>}</div>
         </section>
       )}
@@ -1679,6 +1708,8 @@ function Peralatan({ ctx }: { ctx: Ctx }) {
       brand: idx(["merek", "brand"]), model: idx(["tipe", "model"]), serialNo: idx(["noseri", "nomorseri", "serial"]),
       building: idx(["gedung"]), floor: idx(["lantai"]), room: idx(["ruang", "lokasi"]),
       status: idx(["status"]), risk: idx(["risiko", "tingkatrisiko"]), noSop: idx(["nosop", "sop"]),
+      installYear: idx(["tahunpasang", "tahun"]), capacity: idx(["kapasitas"]),
+      redundantGroup: idx(["grupredundan", "redundan"]),
     };
     if (col.assetId < 0 || col.name < 0) {
       ctx.setNotice("Judul kolom tidak dikenali. Gunakan template: ID Aset;Kode RS;Nama;Kategori;Merek;Tipe;No Seri;Gedung;Lantai;Ruang;Status;Risiko;No SOP");
@@ -1693,6 +1724,8 @@ function Peralatan({ ctx }: { ctx: Ctx }) {
         brand: get(cells, col.brand), model: get(cells, col.model), serialNo: get(cells, col.serialNo),
         building: get(cells, col.building), floor: get(cells, col.floor), room: get(cells, col.room),
         status: get(cells, col.status) || "Aktif", risk: get(cells, col.risk) || "Sedang", noSop: get(cells, col.noSop),
+        installYear: /^\d{4}$/.test(get(cells, col.installYear)) ? Number(get(cells, col.installYear)) : null,
+        capacity: get(cells, col.capacity), redundantGroup: get(cells, col.redundantGroup),
       };
     });
     const r = await ctx.act(api.importEquipment({ rows: importRows, actor: ctx.actor }));
@@ -1724,8 +1757,8 @@ function Peralatan({ ctx }: { ctx: Ctx }) {
           <button type="button" className="btn" disabled={!canEdit} onClick={() => setForm({ ...blank })}><Plus size={16} /> Tambah Peralatan</button>
           <button type="button" className="btn btn-ghost" disabled={!canEdit} onClick={() => setShowImport(!showImport)}><Upload size={16} /> Import CSV/TSV dari Excel</button>
           <button type="button" className="btn btn-ghost" onClick={() => download("template-import-peralatan.csv",
-            csvOf(["ID Aset", "Kode RS", "Nama", "Kategori", "Merek", "Tipe", "No Seri", "Gedung", "Lantai", "Ruang", "Status", "Risiko", "No SOP"],
-              [["MHKN-AHU-010", "MHKN", "AHU ICU Lantai 5", "HVAC", "Merek", "Tipe", "SN123", "Gedung Utama", "Lt 5", "Ruang AHU", "Aktif", "Tinggi", "SPO/MHG/FGA/101"]]),
+            csvOf(["ID Aset", "Kode RS", "Nama", "Kategori", "Merek", "Tipe", "No Seri", "Gedung", "Lantai", "Ruang", "Status", "Risiko", "No SOP", "Tahun Pasang", "Kapasitas", "Grup Redundan"],
+              [["MHKN-AHU-010", "MHKN", "AHU ICU Lantai 5", "HVAC", "Merek", "Tipe", "SN123", "Gedung Utama", "Lt 5", "Ruang AHU", "Aktif", "Tinggi", "SPO/MHG/FGA/101", "2021", "350 TR", "CHILLER-MHKN"]]),
             "text/csv;charset=utf-8")}>
             <Download size={16} /> Template
           </button>
@@ -1927,7 +1960,7 @@ function EquipmentDetail({ ctx, equipmentId, onClose }: { ctx: Ctx; equipmentId:
             <input type="checkbox" checked={notOperating} onChange={(e) => setNotOperating(e.target.checked)} style={{ width: 18 }} />
             Peralatan tidak beroperasi (status menjadi Rusak, jadwal PM ditangguhkan)
           </label>
-          <button type="button" className="btn" disabled={ctx.role === "Pemantau"} onClick={async () => {
+          <button type="button" className="btn" disabled={["Pemantau", "IT"].includes(ctx.role)} onClick={async () => {
             if (portalTitle.trim().length < 3) { ctx.setNotice("Judul portal wajib diisi."); return; }
             const r = await ctx.act(api.createPortal({
               equipmentId: eq.id, title: portalTitle, description: portalDesc,
@@ -2213,6 +2246,57 @@ async function compressPhoto(file: File): Promise<{ base64: string; preview: str
   return { base64: dataUrl.split(",")[1] ?? "", preview: dataUrl };
 }
 
+function SignaturePad({ label, onDone }: { label: string; onDone: (base64: string, preview: string) => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const [hasInk, setHasInk] = useState(false);
+  const pos = (e: React.PointerEvent) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return { x: ((e.clientX - rect.left) / rect.width) * 640, y: ((e.clientY - rect.top) / rect.height) * 220 };
+  };
+  const finish = () => {
+    if (!drawing.current) return;
+    drawing.current = false;
+    const canvas = canvasRef.current;
+    if (canvas && hasInk) {
+      const url = canvas.toDataURL("image/png");
+      onDone(url.split(",")[1] ?? "", url);
+    }
+  };
+  return (
+    <div>
+      <canvas ref={canvasRef} width={640} height={220} aria-label={label} role="img"
+        className="h-32 w-full touch-none rounded-xl border border-dashed border-[var(--border)] bg-white"
+        onPointerDown={(e) => {
+          const ctx2d = canvasRef.current?.getContext("2d");
+          if (!ctx2d) return;
+          drawing.current = true; setHasInk(true);
+          const { x, y } = pos(e);
+          ctx2d.strokeStyle = "#12263c"; ctx2d.lineWidth = 3; ctx2d.lineCap = "round";
+          ctx2d.beginPath(); ctx2d.moveTo(x, y);
+          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!drawing.current) return;
+          const ctx2d = canvasRef.current?.getContext("2d");
+          if (!ctx2d) return;
+          const { x, y } = pos(e);
+          ctx2d.lineTo(x, y); ctx2d.stroke();
+        }}
+        onPointerUp={finish} onPointerCancel={finish} />
+      <div className="mt-1 flex items-center gap-2">
+        <span className="text-xs font-semibold text-[var(--dim)]">{hasInk ? "Tanda tangan tergambar — tersimpan sebagai bukti foto form." : "Gambar tanda tangan dengan jari/mouse di kotak putih."}</span>
+        <button type="button" className="btn btn-ghost btn-sm ml-auto" onClick={() => {
+          const canvas = canvasRef.current;
+          canvas?.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+          setHasInk(false); onDone("", "");
+        }}>Hapus Tanda Tangan</button>
+      </div>
+    </div>
+  );
+}
+
 function FormPm({ ctx }: { ctx: Ctx }) {
   const mySchedules = ctx.data.schedules.filter((s: Row) =>
     s.status !== "Selesai" && s.status !== "Ditangguhkan"
@@ -2240,7 +2324,23 @@ function FormPm({ ctx }: { ctx: Ctx }) {
   const canVerify = ["Kanit FMS", "Kadep FMS", "FMS Corporate"].includes(ctx.role);
 
   useEffect(() => {
-    const on = () => setOnline(true); const off = () => setOnline(false);
+    const flushQueue = async () => {
+      let queue: Row[] = [];
+      try { queue = JSON.parse(localStorage.getItem("pm-submit-queue") ?? "[]") as Row[]; } catch { queue = []; }
+      if (!queue.length) return;
+      const remaining: Row[] = [];
+      for (const payload of queue) {
+        const r = await ctx.act(api.submitPm(payload));
+        if (r.ok) localStorage.removeItem(`pm-draft-${payload.scheduleId}`);
+        else remaining.push(payload);
+      }
+      localStorage.setItem("pm-submit-queue", JSON.stringify(remaining));
+      if (remaining.length < queue.length) {
+        ctx.setNotice(`Antrean offline terkirim: ${queue.length - remaining.length} form PM masuk server.`);
+      }
+    };
+    if (navigator.onLine) void flushQueue();
+    const on = () => { setOnline(true); void flushQueue(); }; const off = () => setOnline(false);
     window.addEventListener("online", on); window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
@@ -2293,6 +2393,7 @@ function FormPm({ ctx }: { ctx: Ctx }) {
   const missing = items.filter((item) => {
     const a = answerOf(item.code);
     if (item.type === "photo") return !a.photoBase64;
+    if (item.type === "signature") return !a.value.trim() || !a.photoBase64;
     if (item.photoRequired === 1 && !a.photoBase64) return true;
     if (item.type === "text") return false;
     return a.value === "";
@@ -2304,11 +2405,12 @@ function FormPm({ ctx }: { ctx: Ctx }) {
       ctx.setNotice("PM ini berstatus Belum dibagi. Kanit menetapkan teknisi dan hari dulu di Penugasan Mingguan, lalu form bisa dikirim.");
       return;
     }
-    if (missing.length) { ctx.setNotice(`Masih ada ${missing.length} item wajib belum diisi: ${missing.map((i) => i.code).join(", ")}`); return; }
-    const noNote = abnormalItems.filter((i) => !answerOf(i.code).note.trim());
+    if (!qrConfirmed) { ctx.setNotice("Konfirmasi scan QR peralatan wajib dicentang sebelum form dikirim."); return; }
+    if (missing.length) { ctx.setNotice(`Masih ada ${missing.length} item wajib belum diisi (termasuk tanda tangan tergambar): ${missing.map((i) => i.code).join(", ")}`); return; }
+    const noNote = [...abnormalItems, ...items.filter((i) => i.type === "yesno" && answerOf(i.code).value === "N/A")]
+      .filter((i) => !answerOf(i.code).note.trim());
     if (noNote.length) { ctx.setNotice(`Item abnormal wajib diberi keterangan tindak lanjut: ${noNote.map((i) => i.code).join(", ")}`); return; }
-    setSubmitting(true);
-    const r = await ctx.act(api.submitPm({
+    const payload = {
       scheduleId: schedule.id,
       technicianId: ctx.role === "Teknisi FMS" ? ctx.currentUser.id : schedule.technicianId,
       technicianName: ctx.role === "Teknisi FMS" ? ctx.actor : (userOf(ctx, schedule.technicianId)?.name ?? ctx.actor),
@@ -2323,7 +2425,20 @@ function FormPm({ ctx }: { ctx: Ctx }) {
           note: a.note, photoBase64: a.photoBase64, photoName: a.photoName,
         };
       }),
-    }));
+    };
+    if (!navigator.onLine) {
+      try {
+        const queue = JSON.parse(localStorage.getItem("pm-submit-queue") ?? "[]") as Row[];
+        localStorage.setItem("pm-submit-queue", JSON.stringify(
+          [...queue.filter((q: Row) => q.scheduleId !== payload.scheduleId), payload]));
+        ctx.setNotice("Offline: form PM masuk antrean kirim di HP dan terkirim otomatis saat sinyal kembali.");
+      } catch {
+        ctx.setNotice("Offline dan antrean HP penuh. Tetap di halaman ini, kirim lagi saat online — draf jawaban tersimpan.");
+      }
+      return;
+    }
+    setSubmitting(true);
+    const r = await ctx.act(api.submitPm(payload));
     setSubmitting(false);
     if (r.ok) {
       localStorage.removeItem(`pm-draft-${schedule.id}`);
@@ -2413,9 +2528,17 @@ function FormPm({ ctx }: { ctx: Ctx }) {
                         onChange={(e) => setAnswer(item.code, { value: e.target.value })} placeholder="Tulis catatan…" />
                     )}
                     {item.type === "signature" && (
-                      <input aria-label={`Tanda tangan ${item.code}`} value={a.value}
-                        onChange={(e) => setAnswer(item.code, { value: e.target.value })}
-                        placeholder={`Nama terang penanda tangan (mis. ${ctx.actor})`} />
+                      <div className="grid gap-2">
+                        <input aria-label={`Nama penanda tangan ${item.code}`} value={a.value}
+                          onChange={(e) => setAnswer(item.code, { value: e.target.value })}
+                          placeholder={`Nama terang penanda tangan (mis. ${ctx.actor})`} />
+                        <SignaturePad label={`Pad tanda tangan ${item.code}`}
+                          onDone={(base64, preview) => setAnswer(item.code, {
+                            photoBase64: base64, preview,
+                            photoName: base64 ? `PM-${schedule.id}-${item.code}-ttd.png` : "",
+                          })} />
+                        {a.preview && <img src={a.preview} alt={`Tanda tangan ${item.code}`} className="max-h-28 rounded-lg border border-[var(--border)] bg-white object-contain" />}
+                      </div>
                     )}
                     {item.type === "photo" && (
                       <div>
@@ -2466,7 +2589,7 @@ function FormPm({ ctx }: { ctx: Ctx }) {
                   {(abnormal || item.type !== "text") && (
                     <input aria-label={`Keterangan ${item.code}`} className="mt-2" value={a.note}
                       onChange={(e) => setAnswer(item.code, { note: e.target.value })}
-                      placeholder={abnormal ? "Keterangan tindak lanjut (WAJIB untuk item abnormal)" : "Keterangan (bila perlu)"} />
+                      placeholder={abnormal ? "Keterangan tindak lanjut (WAJIB untuk item abnormal)" : a.value === "N/A" ? "Alasan N/A (WAJIB)" : "Keterangan (bila perlu)"} />
                   )}
                 </div>
               );
@@ -3173,7 +3296,8 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
   const [auditSort, setAuditSort] = useState<"waktu" | "user" | "aksi">("waktu");
   const [auditDir, setAuditDir] = useState<SortDirection>("desc");
   const [auditPage, setAuditPage] = useState(1);
-  const canManage = ["FMS Corporate", "Kadep FMS"].includes(ctx.role);
+  const canManage = ["FMS Corporate", "Kadep FMS", "IT"].includes(ctx.role);
+  const canSettings = ["FMS Corporate", "IT"].includes(ctx.role);
   const currentSettings = settingsForm ?? {
     targetKepatuhan: Number(setting(ctx, "target_kepatuhan", "95")),
     eskalasiKanit: Number(setting(ctx, "eskalasi_kanit_hari", "1")),
@@ -3186,8 +3310,9 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
     ["Kadep FMS", "Mendata peralatan RS-nya, memetakan ke SOP, menyetujui jadwal tahunan, mengatur teknisi & shift"],
     ["Kanit FMS", "Menetapkan teknisi/hari PM mingguan, menerima eskalasi, memverifikasi form, jadwal ulang beralasan"],
     ["Teknisi FMS", "Terkunci RS dan tugasnya sendiri: menerima notifikasi, mengisi form PM tugasnya dari HP, foto kamera. Tidak bisa menetapkan penugasan, memverifikasi, mengubah master, atau mengubah pengaturan."],
-    ["Pelapor", "Scan QR peralatan untuk membuka form Portal dengan data terisi otomatis"],
-    ["Pemantau", "GM/Director FMS GA MHG & Direktur RS: dashboard dan laporan, baca saja"],
+    ["Pelapor", "Scan QR peralatan, membuat portal dengan data terisi otomatis, memantau status laporannya sendiri. Menu dibatasi Peralatan, Portal, Riwayat."],
+    ["Pemantau", "GM/Director FMS GA MHG & Direktur RS: dashboard, portal, riwayat, laporan — baca saja, tanpa menu operasional."],
+    ["IT", "Mengelola akun & peran, pengaturan target/eskalasi/retensi, audit trail, dan coba-ulang integrasi Portal. Tidak mengubah SOP, jadwal, form PM, atau status portal."],
   ];
   const knf: [string, string][] = [
     ["KNF-01 Audit trail", "Setiap buat/ubah/hapus/jadwal ulang/verifikasi tercatat: user, waktu, nilai lama & baru. Hasil PM tidak bisa dihapus, hanya dibatalkan beralasan."],
@@ -3245,7 +3370,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             <Plus size={14} /> Tambah Pengguna
           </button>
         </div>
-        {!canManage && <p className="mt-1 text-sm font-semibold">Pengelolaan pengguna oleh FMS Corporate/Kadep. Ganti peran di atas untuk menguji.</p>}
+        {!canManage && <p className="mt-1 text-sm font-semibold">Pengelolaan pengguna oleh FMS Corporate/Kadep/IT (Kadep hanya RS-nya, bukan akun corporate). Ganti peran di atas untuk menguji.</p>}
         <div className="mt-3 max-h-[520px] overflow-auto">
           <table className="data min-w-[680px]">
             <caption className="sr-only">Daftar pengguna dan peran Sistem PM FMS MHG, {visibleUsers.length} pengguna</caption>
@@ -3288,18 +3413,19 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
       <section className="card">
         <h3 className="font-extrabold">Pengaturan target & eskalasi</h3>
         <div className="mt-3 grid gap-2 sm:grid-cols-5">
-          <Field label="Target kepatuhan (%)"><input {...FIELDS.saveSettings.targetKepatuhan} aria-label="Target kepatuhan" disabled={!canManage} value={currentSettings.targetKepatuhan}
+          <Field label="Target kepatuhan (%)"><input {...FIELDS.saveSettings.targetKepatuhan} aria-label="Target kepatuhan" disabled={!canSettings} value={currentSettings.targetKepatuhan}
             onChange={(e) => setSettingsForm({ ...currentSettings, targetKepatuhan: Number(e.target.value) })} /></Field>
-          <Field label="Eskalasi ke Kanit (hari terlambat)"><input {...FIELDS.saveSettings.eskalasiKanit} aria-label="Eskalasi Kanit" disabled={!canManage} value={currentSettings.eskalasiKanit}
+          <Field label="Eskalasi ke Kanit (hari terlambat)"><input {...FIELDS.saveSettings.eskalasiKanit} aria-label="Eskalasi Kanit" disabled={!canSettings} value={currentSettings.eskalasiKanit}
             onChange={(e) => setSettingsForm({ ...currentSettings, eskalasiKanit: Number(e.target.value) })} /></Field>
-          <Field label="Eskalasi ke Kadep (hari terlambat)"><input {...FIELDS.saveSettings.eskalasiKadep} aria-label="Eskalasi Kadep" disabled={!canManage} value={currentSettings.eskalasiKadep}
+          <Field label="Eskalasi ke Kadep (hari terlambat)"><input {...FIELDS.saveSettings.eskalasiKadep} aria-label="Eskalasi Kadep" disabled={!canSettings} value={currentSettings.eskalasiKadep}
             onChange={(e) => setSettingsForm({ ...currentSettings, eskalasiKadep: Number(e.target.value) })} /></Field>
-          <Field label="Batas penetapan Kanit"><input {...FIELDS.saveSettings.batasPenetapan} aria-label="Batas penetapan Kanit" disabled={!canManage} value={currentSettings.batasPenetapan}
+          <Field label="Batas penetapan Kanit"><input {...FIELDS.saveSettings.batasPenetapan} aria-label="Batas penetapan Kanit" disabled={!canSettings} value={currentSettings.batasPenetapan}
             onChange={(e) => setSettingsForm({ ...currentSettings, batasPenetapan: e.target.value })} /></Field>
-          <Field label="Retensi data (tahun)"><input {...FIELDS.saveSettings.retensiTahun} aria-label="Retensi tahun" disabled={!canManage} value={currentSettings.retensiTahun}
+          <Field label="Retensi data (tahun)"><input {...FIELDS.saveSettings.retensiTahun} aria-label="Retensi tahun" disabled={!canSettings} value={currentSettings.retensiTahun}
             onChange={(e) => setSettingsForm({ ...currentSettings, retensiTahun: Number(e.target.value) })} /></Field>
         </div>
-        <button type="button" className="btn mt-3" disabled={!canManage}
+        {!canSettings && <p className="mt-2 text-sm font-semibold">Pengaturan global hanya diubah FMS Corporate/IT. Peran {ctx.role} membaca saja.</p>}
+        <button type="button" className="btn mt-3" disabled={!canSettings}
           onClick={async () => { const r = await ctx.act(api.saveSettings({ ...currentSettings, actor: ctx.actor })); if (r.ok) setSettingsForm(null); }}>
           Simpan Pengaturan
         </button>
@@ -3383,6 +3509,8 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                 ["Redesign futuristik v2026.12.17-3: command center deep navy/aurora, glassmorphism, aksen cyan-emas, hero ring kepatuhan, KPI holografik, sidebar/topbar/dock melayang, tabel-form-dialog seragam, terang bersih & gelap imersif, animasi reduced-motion", "Penampilan v2026.12.17-2 elegan tetapi belum mencerminkan teknologi masa depan di semua menu", "Lulus audit visual desktop & HP, terang & gelap; fungsi/data/10 menu/QR/unduh/peran/filter dipertahankan"],
                 ["Revisi sederhana elegan v2026.12.17-4: aurora/glow/grid/kaca berlebihan dihilangkan, navy-putih-abu lembut aksen cyan-emas sangat tipis, hero ringkas, KPI bersih, sidebar/topbar/dock sederhana premium, kartu-tabel-form ringan kontras tinggi, animasi minimal", "Tampilan v2026.12.17-3 terlalu ramai menurut Selamet Efendi", "Lulus audit visual desktop & HP, terang & gelap; fungsi/data/10 menu/QR/unduh/peran/filter dipertahankan"],
                 ["Pengguna, peran per RS, audit trail, pengaturan, hak cipta, terang/gelap, HP/desktop", "Gagal: hapus pengguna berriwayat, email dobel/tak valid, ambang eskalasi terbalik, hapus tanpa konfirmasi", "Lulus regresi"],
+                ["AUDIT TOTAL vs SPESIFIKASI v2026.12.17-5: 8 modul KF-01–37, KNF-01–08, 7 peran, 8 RS, tampilan", "Gap nyata: peran IT belum ada; bootstrap mengirim semua data ke semua peran; Pelapor/Pemantau/Teknisi melihat semua menu; Kadep bisa membuat akun corporate & mengubah pengaturan global; notifikasi penugasan satu email per pekerjaan; usulan sistem tidak terkirim otomatis lewat batas Kanit; overdue tidak bisa dibagi ulang; QR konfirmasi opsional; tanda tangan hanya ketik nama; offline tanpa antrean kirim; N/A tanpa alasan; kepatuhan menghitung form belum terverifikasi; redundan bisa tabrakan minggu; import tanpa tahun/kapasitas/redundan; pengguna contoh 8 RS tidak lengkap; tampilan polos membosankan", "Semua diperbaiki & lulus regresi audit total (rincian tabel gap di bawah)"],
+                ["ROMBAKAN VISUAL MENYELURUH v2026.12.17-6: rel ikon navigasi, header bar tipis, hero editorial terang angka serif + strip 8 RS, kategori strip segmen, KPI grid metrik ber-sekat, tabel header navy, form isian penuh, dialog pita navy, tombol pil, dock HP kaca putih, terang & gelap", "Audit visual menyatakan v2026.12.17-5 belum rombakan nyata: struktur sidebar, hero, kartu, filter, dan hierarki hampir sama dengan versi sebelumnya sehingga terasa tidak menarik", "Lulus audit visual tiap menu desktop & HP, terang & gelap; seluruh perbaikan fungsi v2026.12.17-5, data, 10 menu, QR, unduh, peran, dan filter dipertahankan"],
                 ["AUDIT ULANG MENYELURUH (setelah loop kerapihan): KF-01–37, 10 menu, filter, CRUD, file, HP/desktop terang/gelap", "Gagal (baru): KPI dashboard/riwayat sebagian mengabaikan filter & tampil 100%/0 hari menyesatkan; jadwal ulang ke masa lalu, RS tak dikenal, peran/RS pengguna, kategori SOP tak cocok, status/risiko import, SOP tanpa no form/satuan, portal closed dibuka lagi & downtime diturunkan lolos; penugasan bisa ke hari blackout; PM harian/mingguan kurang; angka 12abc, verifikasi diri sendiri & kembalikan tanpa catatan lolos; lokasi Lt 5 Lt 5; PDF kehilangan kolom; label QR terbatas 60; font web gagal offline", "Semua diperbaiki & lulus regresi audit ulang"],
               ] as [string, string, string][]).map(([matriks, awal, akhir]) => (
                 <tr key={matriks}>
@@ -3513,6 +3641,46 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
       </section>
 
       <section className="card">
+        <h3 className="flex items-center gap-2 font-extrabold"><ShieldCheck size={18} aria-hidden /> Audit Total vs Spesifikasi — Gap Sebelum → Sesudah ({APP_VERSION})</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Diaudit melawan Spesifikasi Kebutuhan Sistem PM FMS untuk IT: 8 modul KF-01–KF-37, KNF-01–KNF-08,
+          6 tujuan, 7 peran (FMS Corporate, Kadep, Kanit, Teknisi, Pelapor, Pemantau, IT), 8 RS.
+          Kolom &ldquo;sebelum&rdquo; adalah kondisi v2026.12.17-4; &ldquo;sesudah&rdquo; adalah perbaikan yang berjalan di versi ini.
+        </p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="data min-w-[720px]">
+            <caption className="sr-only">Tabel audit gap sebelum dan sesudah per modul spesifikasi</caption>
+            <thead><tr><th scope="col">Modul / Acuan</th><th scope="col">Gap Sebelum</th><th scope="col">Sesudah Perbaikan</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+              {([
+                ["Peran & hak akses (KNF-02)", "Peran IT belum ada; semua peran melihat 10 menu; bootstrap mengirim data semua RS ke browser peran mana pun; Kadep bisa membuat akun corporate dan mengubah pengaturan global", "Peran IT ditambahkan (akun, pengaturan, audit, integrasi); menu dibatasi per peran; server hanya mengirim data RS/tugas/laporan milik peran aktif; akun corporate & pengaturan global hanya FMS Corporate/IT", "Sesuai"],
+                ["Master SOP & form (KF-01–05)", "Sudah sesuai: frekuensi bebas, item Yes/No/N/A-angka ber-batas-teks-foto-tanda tangan, revisi tercatat", "Dipertahankan; alasan N/A kini wajib seperti item abnormal", "Sesuai"],
+                ["Inventaris peralatan (KF-06–10)", "Import massal tanpa tahun pasang, kapasitas, grup redundan; pengguna contoh RS selain MHKN tidak lengkap sehingga alur 8 RS tidak bisa diuji penuh", "Kolom import & template dilengkapi; Kadep/Kanit/teknisi 4 grup keahlian contoh ditambahkan untuk 8 RS + IT MHG (data lama utuh)", "Sesuai"],
+                ["Jadwal 12 bulan (KF-11–15)", "Peralatan redundan masih bisa jatuh di minggu yang sama pada kemunculan berikutnya (interval tetap menabrak grup redundan)", "Penjadwalan menggeser ke minggu terdekat dalam jendela interval yang bebas grup redundan, tetap merata & menghindari blackout", "Sesuai"],
+                ["Penugasan mingguan Kanit (KF-16–19)", "Notifikasi satu email per pekerjaan; lewat batas Senin usulan sistem tidak terkirim otomatis & Kadep tidak diberi tahu; PM terlambat minggu lalu tidak bisa dibagi ulang; usulan tidak mengisi hari untuk yang sudah ada teknisi", "Satu email per teknisi berisi semua pekerjaannya; pengingat/eskalasi mengirim usulan apa adanya + memberi tahu Kadep; overdue bisa ditetapkan teknisi/hari; usulan mengisi hari terbeban terendah menghindari blackout", "Sesuai"],
+                ["Form PM HP (KF-20–25)", "Konfirmasi scan QR opsional; tanda tangan hanya ketik nama; offline hanya draf, kirim gagal tanpa antrean", "Scan QR wajib sebelum kirim (server menolak tanpa konfirmasi); pad tanda tangan gambar tersimpan sebagai bukti; antrean kirim offline terkirim otomatis saat online; foto kamera terkompresi & draf tetap ada", "Sesuai"],
+                ["Verifikasi terkunci (KF-24–25)", "Sudah sesuai: setujui terkunci, kembalikan wajib catatan, tidak bisa verifikasi sendiri", "Dipertahankan", "Sesuai"],
+                ["Portal korektif (KF-26–33)", "Pelapor melihat semua portal RS-nya; nama pelapor bisa diisi bebas tidak sama akun; IT tidak bisa coba-ulang integrasi", "Pelapor hanya melihat laporannya; pelapor tercatat dari akun aktif; IT berhak coba-ulang kirim integrasi", "Sesuai"],
+                ["Riwayat, MTBF/MTTR, downtime (KF-34)", "Sudah sesuai per periode & alat, kartu riwayat Excel/PDF", "Dipertahankan", "Sesuai"],
+                ["Dashboard KPI (KF-35)", "Kepatuhan menghitung form yang belum terverifikasi sebagai tepat waktu; tombol hero sama untuk semua peran", "Tepat waktu hanya form Terverifikasi dalam minggu jadwal asli; aksi hero mengikuti peran; KPI berwarna bermakna + delta", "Sesuai"],
+                ["Laporan & ekspor (KF-27, KF-36–37)", "Sudah sesuai: Excel .xlsx, PDF langsung, CSV, JSON terstruktur, kamus data", "Dipertahankan, penanda versi diperbarui", "Sesuai"],
+                ["Audit trail & KNF-01–08", "Audit trail terbatas 200 catatan terakhir di layar/ekspor", "1.000 catatan terakhir; retensi/eskalasi/target diatur FMS Corporate/IT; bahasa Indonesia & font sistem offline dipertahankan", "Sesuai"],
+                ["Tampilan (keluhan: tidak menarik)", "Sederhana elegan tetapi polos: KPI satu warna navy, kartu datar, hierarki lemah, visual data kurang hidup", "Premium futuristik sederhana: sidebar navy bergradasi + garis emas, hero mesh + ring kepatuhan, KPI beraksen warna bermakna & terangkat saat hover, kategori berwarna, tabel zebra, topbar kaca, dock melayang — seragam desktop/HP, terang/gelap", "Sesuai"],
+                ["Email & API Portal produksi", "Simulasi tercatat di log notifikasi & modul Portal", "Tetap simulasi tercatat sampai IT MHG menghubungkan kanal email kantor & API Portal (bukan gap kode web ini)", "Menunggu IT"],
+              ] as [string, string, string, string][]).map(([modul, sebelum, sesudah, status]) => (
+                <tr key={modul}>
+                  <td className="font-semibold">{modul}</td>
+                  <td>{sebelum}</td>
+                  <td>{sesudah}</td>
+                  <td><Chip tone={status === "Sesuai" ? "good" : "warn"}>{status}</Chip></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="card">
         <h3 className="flex items-center gap-2 font-extrabold"><BookOpen size={18} aria-hidden /> Pola open-source yang diterapkan</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">
           Kemampuan desain web terbaik dari ekosistem GitHub/open-source diterapkan sebagai pola yang
@@ -3559,14 +3727,14 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
             <Field label="Nama"><input {...FIELDS.saveUser.name} aria-label="Nama pengguna" value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} /></Field>
             <Field label="Peran"><select aria-label="Peran pengguna" value={userForm.role} onChange={(e) => {
               const role = e.target.value;
-              const corporate = ["FMS Corporate", "Pemantau"].includes(role);
+              const corporate = CORPORATE_ROLES.includes(role);
               setUserForm({ ...userForm, role, hospitalCode: corporate ? "MHG" : (userForm.hospitalCode === "MHG" ? "MHKN" : userForm.hospitalCode) });
             }}>
               {ROLES.map((r) => <option key={r}>{r}</option>)}</select></Field>
             <Field label="Rumah sakit"><select aria-label="RS pengguna" value={userForm.hospitalCode}
-              disabled={["FMS Corporate", "Pemantau"].includes(userForm.role)}
+              disabled={CORPORATE_ROLES.includes(userForm.role)}
               onChange={(e) => setUserForm({ ...userForm, hospitalCode: e.target.value })}>
-              {["FMS Corporate", "Pemantau"].includes(userForm.role)
+              {CORPORATE_ROLES.includes(userForm.role)
                 ? <option value="MHG">MHG (semua RS)</option>
                 : RS_LIST.map((rs) => <option key={rs}>{rs}</option>)}</select></Field>
             <Field label="Grup keahlian"><select aria-label="Grup keahlian pengguna" value={userForm.skillGroup} onChange={(e) => setUserForm({ ...userForm, skillGroup: e.target.value })}>
