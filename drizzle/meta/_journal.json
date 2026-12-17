@@ -15,6 +15,13 @@
       "when": 1797484055070,
       "tag": "0002_sistem_pm_fms_mhg",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797498250811,
+      "tag": "0003_bersihkan_penugasan_lintas_rs_v2026_12_17_2",
+      "breakpoints": true
     }
   ]
 }

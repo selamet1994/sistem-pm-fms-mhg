@@ -4,7 +4,7 @@ Web **preventive maintenance (PM) FMS rumah sakit** untuk MHG (Mayapada Healthca
 
 > © 2026 Selamet Efendi MHKN. Lihat [LICENSE](LICENSE).
 >
-> Versi **2026.12.17-2** — sinkron dengan perbaikan versi live statis: penanda versi terlihat, peran teknisi dibatasi RS sendiri dan tugasnya, penugasan lintas RS ditolak, status Belum dibagi tanpa teknisi/hari, filter teknisi konsisten di seluruh KPI dashboard, pencarian global dropdown hasil, dropdown peralatan menampilkan nama, label MTTR per alat, badge status tidak meregang, dan label QR gambar asli.
+> Versi **2026.12.17-4** — tampilan sederhana elegan teknologi masa depan terpasang di web live statis dan source artifact: navy-putih-abu lembut, aksen cyan/emas sangat tipis, hero ringkas dengan ring kepatuhan, KPI bersih, sidebar/topbar/dock HP sederhana premium, tanpa aurora/glow/grid berlebihan. Seluruh perbaikan v2026.12.17-2 dipertahankan: penanda versi terlihat, peran teknisi dibatasi RS sendiri dan tugasnya, penugasan lintas RS ditolak, status Belum dibagi tanpa teknisi/hari, filter teknisi konsisten di seluruh KPI dashboard, pencarian global dropdown hasil, dropdown peralatan menampilkan nama, label MTTR per alat, badge status tidak meregang, dan label QR gambar asli.
 
 ## Fitur
 
@@ -19,7 +19,7 @@ Delapan modul tahap 1:
 7. **Portal korektif otomatis** — jawaban **No** atau nilai abnormal otomatis membuka tiket portal korektif; status, downtime, dan sinkronisasi tercatat.
 8. **Riwayat & dashboard KPI** — riwayat PM/perbaikan per peralatan (termasuk MTBF/MTTR), KPI kepatuhan per rumah sakit, kategori, dan teknisi, tren bulanan, laporan Excel/PDF, ekspor CSV/JSON, serta audit trail.
 
-Tampilan elegan navy Mayapada + putih + aksen emas tipis, mode terang/gelap, pencarian global **Ctrl+K**, tabel sortir/filter/pagination, dan aksesibilitas mengikuti WCAG 2.2 AA.
+Tampilan sederhana elegan navy-putih-abu dengan aksen cyan/emas sangat tipis, mode terang/gelap, pencarian global **Ctrl+K**, tabel sortir/filter/pagination, dan aksesibilitas mengikuti WCAG 2.2 AA.
 
 ## Data contoh
 
@@ -41,7 +41,7 @@ client/
     App.tsx             Seluruh antarmuka (menu, form, dashboard)
     api.ts              Klien RPC bertipe ke server actions
     reporting.ts        Pembuatan laporan Excel/PDF/CSV/JSON & label QR
-    theme.css           Design token & gaya (navy/putih/emas, terang/gelap)
+    theme.css           Design token & gaya v2026.12.17-4 (navy/putih/abu, cyan/emas tipis, terang/gelap)
     main.tsx            Titik masuk React
 server/
   src/

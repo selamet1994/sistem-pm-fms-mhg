@@ -15,7 +15,6 @@ import { api } from "./api";
 import { csvOf, download, downloadPdf, downloadXlsx, escHtml, fmtDate, fmtDateTime, fmtNum, fmtPct, joinParts, locationOf, monthLabel } from "./reporting";
 
 const FIELDS = actionFields<typeof Actions>();
-const APP_VERSION = "2026.12.17-2";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
@@ -25,6 +24,7 @@ const RS_LIST = ["MHJS", "MHTG", "MHKN", "MHBG", "MHBD", "MHSB", "MHJT", "MHNS"]
 const CATEGORIES = ["HVAC", "Electrical", "MEP", "Sipil"];
 const ROLES = ["FMS Corporate", "Kadep FMS", "Kanit FMS", "Teknisi FMS", "Pelapor", "Pemantau"];
 const FREQUENCIES = ["Harian", "Mingguan", "Bulanan", "3 Bulanan", "6 Bulanan", "Tahunan"];
+const APP_VERSION = "v2026.12.17-4";
 
 function dateKey(d: Date): string { return d.toISOString().slice(0, 10); }
 function addDays(key: string, days: number): string {
@@ -42,10 +42,10 @@ function dayName(key: string): string {
 function pct(n: number, d: number): number { return d === 0 ? 100 : Math.round((n / d) * 1000) / 10; }
 // Kategori dibedakan ikon/label + garis aksen halus, bukan warna mencolok.
 const CAT_STYLE: Record<string, { bg: string; fg: string; bd: string; grad: string }> = {
-  HVAC: { bg: "#eef2f7", fg: "#16324f", bd: "#b9cbdd", grad: "#2a6ea3" },
-  Electrical: { bg: "#eef2f7", fg: "#16324f", bd: "#d8c391", grad: "#b9975b" },
-  MEP: { bg: "#eef2f7", fg: "#16324f", bd: "#c3d2e2", grad: "#5b7a99" },
-  Sipil: { bg: "#eef2f7", fg: "#16324f", bd: "#cbd5e1", grad: "#8fa3b8" },
+  HVAC: { bg: "#e6f4fa", fg: "#0a3552", bd: "#8fcbe4", grad: "#19b6d9" },
+  Electrical: { bg: "#f7efdd", fg: "#4d3a12", bd: "#d8c391", grad: "#c9a45c" },
+  MEP: { bg: "#e9f0fa", fg: "#123a63", bd: "#a9c6e4", grad: "#2a7fc4" },
+  Sipil: { bg: "#edf2f8", fg: "#24384e", bd: "#b9cbdd", grad: "#7d99b5" },
 };
 function Chip({ tone, children }: { tone?: "good" | "warn" | "bad"; children: ReactNode }) {
   const cat = typeof children === "string" ? CAT_STYLE[children] : undefined;
@@ -275,7 +275,7 @@ function CommandPalette({ items, onClose }: { items: CommandItem[]; onClose: () 
                     <span className="block break-words font-bold">{item.title}</span>
                     <span className="block break-words text-xs text-[var(--dim)]">{item.subtitle}</span>
                   </span>
-                  <span className="shrink-0 text-[11px] font-bold text-[var(--dim)]">{item.group}</span>
+                  <span className="command-group-label shrink-0 text-[11px] font-bold text-[var(--dim)]">{item.group}</span>
                 </button>
               </div>
             );
@@ -448,15 +448,16 @@ export function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <div className="app-shell min-h-screen">
       <a href="#konten-utama" className="skip-link">Lewati ke konten utama</a>
-      <SafeAreaTopScrim backgroundColor="var(--bg)" />
+      <SafeAreaTopScrim backgroundColor="transparent" />
       <div className="mx-auto flex max-w-[1500px]">
         <aside className="sidebar no-print sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto p-3 pt-safe md:flex">
           <div className="brand mb-2">
+            <p className="brand-eyebrow"><span className="pulse-dot" aria-hidden /> Command Center</p>
             <div className="flex items-center gap-2 text-lg font-extrabold"><span className="navicon"><Gauge size={19} /></span> PM FMS · MHG</div>
             <p className="mt-1.5 text-xs text-slate-300">Preventive Maintenance utilitas &amp; fasilitas 8 rumah sakit Mayapada Healthcare Group</p>
-            <p className="mt-2"><span className="inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 text-[10px] font-extrabold text-[#10243a]">v{APP_VERSION}</span></p>
+            <p className="mt-1 text-[11px] font-bold tracking-wide text-[#d9bc7a]">{APP_VERSION}</p>
           </div>
           <button type="button" className="navbtn" onClick={() => setCommandOpen(true)}
             aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K">
@@ -476,7 +477,7 @@ export function App() {
           </div>
         </aside>
 
-        <main id="konten-utama" tabIndex={-1} className="min-w-0 flex-1 px-3 pb-28 pt-safe sm:px-5 md:pb-8">
+        <main id="konten-utama" tabIndex={-1} className="min-w-0 flex-1 px-3 pb-40 pt-safe sm:px-5 md:pb-8">
           <header className="topbar no-print sticky top-0 z-30 -mx-3 rounded-b-2xl px-3 py-3 sm:-mx-5 sm:px-5">
             <div className="flex flex-wrap items-end gap-2">
               <div className="mr-auto flex min-w-[160px] flex-1 basis-full items-start gap-2 lg:basis-44">
@@ -486,6 +487,7 @@ export function App() {
                   <Menu size={19} aria-hidden />
                 </button>
                 <div className="min-w-0 flex-1">
+                <p className="topbar-eyebrow" aria-hidden>Sistem PM FMS · MHG</p>
                 <h1 className="text-lg font-extrabold leading-tight sm:text-xl">
                   {nav.find((n) => n.id === view)?.label}
                 </h1>
@@ -494,13 +496,13 @@ export function App() {
                 </p>
                 </div>
               </div>
-              <div className="min-w-0 flex-1 basis-36 lg:w-52 lg:flex-none">
+              <div className="min-w-0 flex-1 basis-full sm:basis-56 lg:w-60 lg:flex-none">
                 <label htmlFor="login-role">Masuk sebagai</label>
                 <select id="login-role" value={currentUser?.id ?? 0} onChange={(e) => setCurrentUserId(Number(e.target.value))}>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.role}</option>)}
                 </select>
               </div>
-              <div className="w-36 shrink-0">
+              <div className="w-32 shrink-0 sm:w-40">
                 <label htmlFor="rs-filter">Rumah sakit</label>
                 <select id="rs-filter" value={effectiveRs} disabled={!isCorporateScope}
                   onChange={(e) => setRsFilter(e.target.value)}>
@@ -508,11 +510,11 @@ export function App() {
                   {RS_LIST.map((rs) => <option key={rs} value={rs}>{rs}</option>)}
                 </select>
               </div>
-              <button type="button" className="btn btn-ghost min-w-56 flex-1 basis-56 lg:w-80 lg:flex-none"
+              <button type="button" className="btn btn-ghost min-w-0 flex-1 basis-40 lg:w-80 lg:flex-none"
                 aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K"
                 onClick={() => setCommandOpen(true)}>
                 <Search size={16} aria-hidden />
-                <span className="text-left">Cari menu, alat, SOP, portal, pengguna</span>
+                <span className="min-w-0 break-words text-left">Cari menu, alat, SOP, portal, pengguna</span>
                 <kbd className="kbd ml-auto hidden sm:inline-flex">Ctrl K</kbd>
               </button>
               <button type="button" className="btn btn-ghost shrink-0" aria-label={theme === "dark" ? "Mode terang" : "Mode gelap"}
@@ -531,7 +533,7 @@ export function App() {
             const isError = /gagal|wajib|ditolak|tidak valid|terbalik|dobel/i.test(notice);
             return (
               <div role={isError ? "alert" : "status"} aria-live={isError ? "assertive" : "polite"}
-                className={`noticebar toast ${isError ? "toast-error" : ""} fixed inset-x-3 bottom-28 z-[70] flex items-start gap-2 p-3 text-sm font-bold md:inset-x-auto md:bottom-6 md:right-6 md:max-w-md`}>
+                className={`noticebar toast ${isError ? "toast-error" : ""} fixed inset-x-3 bottom-safe-offset-36 z-[70] flex items-start gap-2 p-3 text-sm font-bold md:inset-x-auto md:bottom-6 md:right-6 md:max-w-md`}>
                 {isError
                   ? <AlertTriangle size={18} aria-hidden className="mt-0.5 shrink-0 text-[var(--bad)]" />
                   : <CheckCircle2 size={18} aria-hidden className="mt-0.5 shrink-0 text-[var(--good)]" />}
@@ -549,7 +551,7 @@ export function App() {
               <button type="button" className="btn mt-3" onClick={() => boot.refetch()}>Coba lagi</button>
             </div>
           ) : (
-            <>
+            <div key={view} className="view-enter">
               {view === "dashboard" && <Dashboard ctx={ctx} />}
               {view === "penugasan" && <Penugasan ctx={ctx} />}
               {view === "jadwal" && <Jadwal ctx={ctx} />}
@@ -560,18 +562,18 @@ export function App() {
               {view === "riwayat" && <Riwayat ctx={ctx} />}
               {view === "laporan" && <Laporan ctx={ctx} />}
               {view === "pengaturan" && <Pengaturan ctx={ctx} />}
-            </>
+            </div>
           )}
 
           <footer className="mt-10 pt-4 text-center text-xs text-[var(--dim)]">
-            <div aria-hidden className="mx-auto mb-3 h-px w-24" style={{ background: "var(--gold)" }} />
+            <div aria-hidden className="footer-line mb-3" />
             Sistem PM FMS MHG — tahap 1 (KF-01 s.d. KF-37) · Data berlabel CONTOH adalah data uji, ganti dengan data master resmi FMS Corporate & Kadep unit.
-            <div className="mt-1 font-semibold">© 2026 Selamet Efendi MHKN · Versi {APP_VERSION}</div>
+            <div className="mt-1 font-semibold">© 2026 Selamet Efendi MHKN · {APP_VERSION}</div>
           </footer>
         </main>
       </div>
 
-      <nav className="bottomnav no-print fixed inset-x-0 bottom-0 z-40 pb-safe md:hidden" aria-label="Menu utama">
+      <nav className="bottomnav no-print fixed inset-x-3 bottom-safe-offset-3 z-40 md:hidden" aria-label="Menu utama">
         <div className="grid grid-cols-5">
           {nav.slice(0, 5).map((n) => (
             <button key={n.id} type="button" onClick={() => setView(n.id)}
@@ -597,6 +599,7 @@ export function App() {
           <div className="drawer-back no-print md:hidden" aria-hidden onClick={() => setDrawerOpen(false)} />
           <aside id="drawer-menu" className="sidebar drawer no-print md:hidden" role="dialog" aria-modal="true" aria-label="Menu navigasi">
             <div className="brand mb-2">
+              <p className="brand-eyebrow"><span className="pulse-dot" aria-hidden /> Command Center</p>
               <div className="flex items-center gap-2 text-lg font-extrabold">
                 <span className="navicon"><Gauge size={19} aria-hidden /></span>
                 <span className="flex-1">PM FMS · MHG</span>
@@ -608,6 +611,7 @@ export function App() {
               <p className="mt-1.5 text-xs text-slate-300">
                 {actor} — {role} · {effectiveRs === "SEMUA" ? "Semua RS (8)" : effectiveRs}
               </p>
+              <p className="mt-1 text-[11px] font-bold tracking-wide text-[#d9bc7a]">{APP_VERSION}</p>
             </div>
             <button type="button" className="navbtn"
               aria-label="Cari menu, peralatan, SOP, portal, atau pengguna"
@@ -678,22 +682,22 @@ function complianceOf(ctx: Ctx, schedules: Row[]): { total: number; onTime: numb
 }
 
 const KPI_STYLE: { grad: string; icon: ReactNode }[] = [
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <Gauge size={18} /> },
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <CheckCircle2 size={18} /> },
-  { grad: "linear-gradient(180deg,#a63a47,#8c2f3c)", icon: <AlertTriangle size={18} /> },
-  { grad: "linear-gradient(180deg,#b08a45,#96702f)", icon: <ClipboardCheck size={18} /> },
-  { grad: "linear-gradient(180deg,#a63a47,#8c2f3c)", icon: <ShieldAlert size={18} /> },
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <Timer size={18} /> },
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <Wrench size={18} /> },
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <Activity size={18} /> },
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <Boxes size={18} /> },
-  { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <CalendarCheck2 size={18} /> },
+  { grad: "#16406e", icon: <Gauge size={18} /> },
+  { grad: "#16406e", icon: <CheckCircle2 size={18} /> },
+  { grad: "#b23a48", icon: <AlertTriangle size={18} /> },
+  { grad: "#b9975b", icon: <ClipboardCheck size={18} /> },
+  { grad: "#b23a48", icon: <ShieldAlert size={18} /> },
+  { grad: "#16406e", icon: <Timer size={18} /> },
+  { grad: "#16406e", icon: <Wrench size={18} /> },
+  { grad: "#16406e", icon: <Activity size={18} /> },
+  { grad: "#16406e", icon: <Boxes size={18} /> },
+  { grad: "#16406e", icon: <CalendarCheck2 size={18} /> },
 ];
 function KpiCard({ label, value, sub, tone, c = 0, onClick, delta }: {
   label: string; value: string; sub: string; tone?: string; c?: number; onClick?: () => void;
   delta?: { value: number; unit: string; goodWhenUp: boolean };
 }) {
-  const st = KPI_STYLE[c % KPI_STYLE.length] ?? { grad: "linear-gradient(180deg,#124a7a,#0c3a63)", icon: <Gauge size={18} /> };
+  const st = KPI_STYLE[c % KPI_STYLE.length] ?? { grad: "#16406e", icon: <Gauge size={18} /> };
   const deltaText = delta
     ? Math.abs(delta.value) < 0.05
       ? "Stabil vs periode sebelumnya"
@@ -724,7 +728,10 @@ function KpiCard({ label, value, sub, tone, c = 0, onClick, delta }: {
 
 function Dashboard({ ctx }: { ctx: Ctx }) {
   const [category, setCategory] = useState("SEMUA");
-  const [technician, setTechnician] = useState("SEMUA");
+  const [technicianChoice, setTechnicianChoice] = useState("SEMUA");
+  const isTechnician = ctx.role === "Teknisi FMS";
+  const technician = isTechnician ? String(ctx.currentUser?.id ?? "SEMUA") : technicianChoice;
+  const setTechnician = setTechnicianChoice;
   const [period, setPeriod] = useState("triwulan");
   const target = Number(setting(ctx, "target_kepatuhan", "95"));
   const schedules: Row[] = ctx.data.schedules;
@@ -758,32 +765,32 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
     && (technician === "SEMUA" || String(r.technicianId) === technician));
   const verifyOld = verifyPending.filter((r: Row) =>
     (Date.now() - new Date(r.finishedAt).getTime()) / 86400000 > 2);
-  // Filter teknisi berlaku juga untuk portal/MTTR/downtime: portal terkait teknisi
-  // bila pelapornya teknisi itu atau hasil PM asal portal dikerjakan teknisi itu.
-  const portalTech = (p: Row) => {
+  const portalMatchesTechnician = (p: Row) => {
     if (technician === "SEMUA") return true;
-    const techName = userOf(ctx, Number(technician))?.name;
-    const res = ctx.data.results.find((r: Row) => r.id === p.resultId);
-    return p.reporter === techName || String(res?.technicianId) === technician || res?.technicianName === techName;
+    const result = ctx.data.results.find((r: Row) => r.id === p.resultId);
+    return String(result?.technicianId ?? "") === technician
+      || p.reporter === userOf(ctx, Number(technician))?.name;
   };
   const openPortals = ctx.data.portals.filter((p: Row) =>
-    p.status !== "Closed" && p.source === "Temuan PM" && portalTech(p)
-    && eqMatchesFilter(eqOf(ctx, p.equipmentId)));
+    p.status !== "Closed" && p.source === "Temuan PM"
+    && eqMatchesFilter(eqOf(ctx, p.equipmentId)) && portalMatchesTechnician(p));
   const closedPortals = ctx.data.portals.filter((p: Row) =>
-    p.status === "Closed" && p.closedAt && p.closedAt.slice(0, 10) >= periodStart && portalTech(p)
-    && eqMatchesFilter(eqOf(ctx, p.equipmentId)));
+    p.status === "Closed" && p.closedAt && p.closedAt.slice(0, 10) >= periodStart
+    && eqMatchesFilter(eqOf(ctx, p.equipmentId)) && portalMatchesTechnician(p));
   const mttr = closedPortals.length
     ? closedPortals.reduce((sum: number, p: Row) => sum + (new Date(p.closedAt).getTime() - new Date(p.openedAt).getTime()) / 3600000, 0) / closedPortals.length
     : 0;
   const downtime = ctx.data.portals
-    .filter((p: Row) => eqMatchesFilter(eqOf(ctx, p.equipmentId)) && portalTech(p) && p.openedAt.slice(0, 10) >= periodStart)
+    .filter((p: Row) => eqMatchesFilter(eqOf(ctx, p.equipmentId)) && portalMatchesTechnician(p) && p.openedAt.slice(0, 10) >= periodStart)
     .reduce((sum: number, p: Row) => sum + (p.downtimeHours || 0), 0);
   const scopedEq = ctx.data.equipment.filter((e: Row) => inRs(ctx, e.hospitalCode));
-  const techEqIds = technician === "SEMUA" ? null
-    : new Set(schedules.filter((x: Row) => String(x.technicianId) === technician).map((x: Row) => x.equipmentId));
+  const technicianEqIds = technician === "SEMUA" ? null : new Set(schedules
+    .filter((s: Row) => String(s.technicianId) === technician
+      && s.weekStart >= periodStart && s.weekStart <= TODAY)
+    .map((s: Row) => s.equipmentId));
   const activeEq = scopedEq.filter((e: Row) => (e.status === "Aktif" || e.status === "Standby")
     && (category === "SEMUA" || e.category === category)
-    && (!techEqIds || techEqIds.has(e.id)));
+    && (!technicianEqIds || technicianEqIds.has(e.id)));
   const mapped = activeEq.filter((e: Row) => e.sopId);
   const lateResults = ctx.data.results.filter((r: Row) => {
     const s = schedules.find((x) => x.id === r.scheduleId);
@@ -821,7 +828,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
 
   const topPortal = useMemo(() => {
     const counts = new Map<number, number>();
-    for (const p of ctx.data.portals) { if (!eqMatchesFilter(eqOf(ctx, p.equipmentId)) || !portalTech(p)) continue; counts.set(p.equipmentId, (counts.get(p.equipmentId) ?? 0) + 1); }
+    for (const p of ctx.data.portals) { if (!eqMatchesFilter(eqOf(ctx, p.equipmentId)) || !portalMatchesTechnician(p)) continue; counts.set(p.equipmentId, (counts.get(p.equipmentId) ?? 0) + 1); }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctx.data, ctx.effectiveRs, category, technician]);
@@ -829,8 +836,8 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
   const techLoad = useMemo(() => {
     const map = new Map<number, number>();
     for (const s of schedules.filter((x) => x.weekStart === THIS_MONDAY && x.technicianId
-      && (technician === "SEMUA" || String(x.technicianId) === technician)
-      && eqMatchesFilter(eqOf(ctx, x.equipmentId)))) {
+      && eqMatchesFilter(eqOf(ctx, x.equipmentId))
+      && (technician === "SEMUA" || String(x.technicianId) === technician))) {
       map.set(s.technicianId, (map.get(s.technicianId) ?? 0) + s.durationMinutes);
     }
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
@@ -840,9 +847,9 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
   return (
     <div className="mt-4 space-y-4">
       <section className="hero">
-        <div className="grid gap-4 p-5 lg:grid-cols-[1.4fr_1fr]">
+        <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[1.35fr_1fr] lg:items-center">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#d9bc7a] sm:text-xs sm:tracking-widest">Command center PM · {ctx.effectiveRs === "SEMUA" ? "8 RS MHG" : ctx.effectiveRs} <span className="ml-1 inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 align-middle text-[10px] font-extrabold tracking-normal text-[#10243a]">DATA CONTOH · v{APP_VERSION}</span></p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#d9bc7a] sm:text-xs sm:tracking-widest">Command center PM · {ctx.effectiveRs === "SEMUA" ? "8 RS MHG" : ctx.effectiveRs} <span className="ml-1 inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 align-middle text-[10px] font-extrabold tracking-normal text-[#10243a]">DATA CONTOH</span></p>
             <h2 className="mt-1 text-2xl font-extrabold leading-tight sm:text-3xl">
               Kepatuhan PM {kpi.total ? fmtPct(kpi.compliance) : "—"} <span className="text-base font-semibold text-slate-300">dari target ≥{fmtPct(target)}</span>
             </h2>
@@ -856,7 +863,32 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
               <button type="button" className="btn btn-hero" onClick={() => ctx.setView("portal")}><AlertTriangle size={16} /> Portal temuan terbuka ({openPortals.length})</button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+          <div className="space-y-2">
+            <div className="hero-ring-panel" role="img"
+              aria-label={`Ring kepatuhan PM ${kpi.total ? fmtPct(kpi.compliance) : "belum ada data"} dari target ${fmtPct(target)}, ${kpi.late} terlambat, ${verifyPending.length} menunggu verifikasi`}>
+              <div className="hero-ring" aria-hidden
+                style={{ background: `conic-gradient(from -90deg, #35a6c9 0%, #35a6c9 ${kpi.total ? Math.min(100, kpi.compliance) : 0}%, rgb(255 255 255 / 0.14) ${kpi.total ? Math.min(100, kpi.compliance) : 0}% 100%)` }}>
+                <span>
+                  <span className="block text-xl font-extrabold tabular-nums text-white">{kpi.total ? fmtPct(kpi.compliance) : "—"}</span>
+                  <span className="block text-[9px] font-extrabold uppercase tracking-[0.18em] text-[#8fd8f2]">Kepatuhan</span>
+                </span>
+              </div>
+              <dl className="grid flex-1 grid-cols-3 gap-2 text-center" aria-hidden>
+                <div>
+                  <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#8fd8f2]">Target</dt>
+                  <dd className="mt-0.5 text-base font-extrabold tabular-nums text-white">≥{fmtPct(target)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#8fd8f2]">Terlambat</dt>
+                  <dd className="mt-0.5 text-base font-extrabold tabular-nums text-[#ffb3bd]">{kpi.late}</dd>
+                </div>
+                <div>
+                  <dt className="text-[10px] font-extrabold uppercase tracking-wider text-[#8fd8f2]">Verifikasi</dt>
+                  <dd className="mt-0.5 text-base font-extrabold tabular-nums text-[#e6c887]">{verifyPending.length}</dd>
+                </div>
+              </dl>
+            </div>
+            <div className={`grid gap-2 text-center ${ctx.isCorporateScope ? "grid-cols-4" : "grid-cols-1"}`}>
             {(ctx.isCorporateScope ? RS_LIST : RS_LIST.filter((rs) => rs === ctx.effectiveRs)).map((rs) => {
               const c = complianceOf(ctx, schedules.filter((s) =>
                 eqOf(ctx, s.equipmentId)?.hospitalCode === rs && s.weekStart >= periodStart && s.weekStart <= TODAY
@@ -873,6 +905,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
                 </div>
               );
             })}
+            </div>
           </div>
         </div>
       </section>
@@ -884,7 +917,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
           { cat: "MEP", icon: <Building2 size={22} />, desc: "Plumbing, gas medis & mekanikal" },
           { cat: "Sipil", icon: <HardHat size={22} />, desc: "Gedung, struktur & arsitektur" },
         ]).map(({ cat, icon, desc }) => {
-          const eqCount = scopedEq.filter((e: Row) => e.category === cat && e.status !== "Non-aktif" && (!techEqIds || techEqIds.has(e.id))).length;
+          const eqCount = scopedEq.filter((e: Row) => e.category === cat && e.status !== "Non-aktif").length;
           const weekCount = schedules.filter((x: Row) => x.weekStart === THIS_MONDAY && x.status !== "Ditangguhkan" && inRs(ctx, eqOf(ctx, x.equipmentId)?.hospitalCode ?? "") && eqOf(ctx, x.equipmentId)?.category === cat && (technician === "SEMUA" || String(x.technicianId) === technician)).length;
           const selected = category === cat;
           return (
@@ -914,7 +947,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
           </select>
         </Field>
         <Field label="Teknisi">
-          <select aria-label="Filter teknisi" value={technician} onChange={(e) => setTechnician(e.target.value)}>
+          <select aria-label="Filter teknisi" value={technician} disabled={isTechnician} onChange={(e) => setTechnician(e.target.value)}>
             <option value="SEMUA">Semua teknisi</option>
             {ctx.data.users.filter((u: Row) => u.role === "Teknisi FMS" && u.active === 1
               && (ctx.effectiveRs === "SEMUA" || u.hospitalCode === ctx.effectiveRs)).map((u: Row) => (
@@ -957,7 +990,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
           sub={lateResults.length ? `Dari akhir minggu jadwal ke selesai (${lateResults.length} PM)` : kpi.late ? `Belum ada yang selesai terlambat; ${kpi.late} masih terbuka terlambat` : "Tidak ada keterlambatan pada filter ini"} />
         <KpiCard c={6} label="MTTR Portal" value={closedPortals.length ? `${fmtNum(mttr)} jam` : "—"} sub={`Rata-rata dibuka → closed periode ini (${closedPortals.length} portal)`} />
         <KpiCard c={7} label="Downtime Peralatan" value={`${fmtNum(downtime)} jam`} sub="Tidak beroperasi tercatat pada periode ini" tone={downtime > 72 ? "warn" : undefined} />
-        <KpiCard c={8} label="Cakupan Inventaris" value={activeEq.length ? fmtPct(pct(mapped.length, activeEq.length)) : "—"} sub={`${mapped.length}/${activeEq.length} peralatan aktif/standby terpetakan SOP · target 100%`}
+        <KpiCard c={8} label="Cakupan Inventaris" value={activeEq.length ? fmtPct(pct(mapped.length, activeEq.length)) : "—"} sub={`${mapped.length}/${activeEq.length} peralatan ${technician === "SEMUA" ? "aktif/standby" : "tugas teknisi terpilih"} terpetakan SOP · target 100%`}
           tone={mapped.length === activeEq.length ? "good" : "warn"} onClick={() => ctx.setView("peralatan")} />
         <KpiCard c={9} label="PM Minggu Ini" value={`${thisWeekDone}/${thisWeek.length}`} sub={`Batas akhir ${fmtDate(addDays(THIS_MONDAY, 6))}`} onClick={() => ctx.setView("penugasan")} />
       </div>
@@ -1008,7 +1041,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
                 </div>
                 <div className="h-3 rounded-full bg-[var(--surface2)]">
                   <div className="h-3 rounded-full" style={{ width: `${(minutes / maxLoad) * 100}%`,
-                    background: "linear-gradient(90deg,#0c3a63,#2a6ea3)" }} />
+                    background: "#16406e" }} />
                 </div>
               </div>
             ))}
@@ -1159,6 +1192,16 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
     cat, rows: active.filter((s: Row) => eqOf(ctx, s.equipmentId)?.category === cat),
   })).filter((g) => g.rows.length);
   const unassigned = active.filter((s: Row) => !assignmentOf(s).technicianId || !assignmentOf(s).plannedDate).length;
+  const checkedHospitals = new Set(active.filter((s: Row) => checked.has(s.id))
+    .map((s: Row) => eqOf(ctx, s.equipmentId)?.hospitalCode).filter(Boolean));
+  const bulkTechs = ctx.data.users.filter((u: Row) => u.role === "Teknisi FMS" && u.active === 1
+    && (checkedHospitals.size
+      ? checkedHospitals.size === 1 && checkedHospitals.has(u.hospitalCode)
+      : ctx.effectiveRs === "SEMUA" || u.hospitalCode === ctx.effectiveRs));
+  useEffect(() => {
+    if (bulkTech && !bulkTechs.some((u: Row) => String(u.id) === bulkTech)) setBulkTech("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bulkTech, checked, ctx.effectiveRs]);
 
   const save = async (sendNotification: boolean) => {
     const assignments = active
@@ -1218,9 +1261,8 @@ function Penugasan({ ctx }: { ctx: Ctx }) {
         <div className="mt-3 grid gap-2 rounded-xl bg-[var(--surface2)] p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <Field label={`Bagi massal ${checked.size} pekerjaan tercentang ke teknisi`}>
             <select aria-label="Teknisi massal" value={bulkTech} onChange={(e) => setBulkTech(e.target.value)}>
-              <option value="">— pilih teknisi —</option>
-              {ctx.data.users.filter((u: Row) => u.role === "Teknisi FMS" && u.active === 1
-                && (ctx.effectiveRs === "SEMUA" || u.hospitalCode === ctx.effectiveRs)).map((u: Row) => (
+              <option value="">{checkedHospitals.size > 1 ? "— centang pekerjaan satu RS saja —" : "— pilih teknisi RS alat tercentang —"}</option>
+              {bulkTechs.map((u: Row) => (
                 <option key={u.id} value={u.id}>{u.name} · {u.skillGroup} · {u.hospitalCode}</option>
               ))}
             </select>
@@ -1329,8 +1371,10 @@ function Jadwal({ ctx }: { ctx: Ctx }) {
   }, [ctx.effectiveRs]);
   const canApprove = ["Kadep FMS", "FMS Corporate"].includes(ctx.role);
 
+  const isTechnician = ctx.role === "Teknisi FMS";
   const yearSchedules = ctx.data.schedules.filter((s: Row) =>
-    s.year === year && eqOf(ctx, s.equipmentId)?.hospitalCode === genRs);
+    s.year === year && eqOf(ctx, s.equipmentId)?.hospitalCode === genRs
+    && (!isTechnician || s.technicianId === ctx.currentUser?.id));
   const weekLoad = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of yearSchedules) map.set(s.weekStart, (map.get(s.weekStart) ?? 0) + s.durationMinutes);
@@ -1347,6 +1391,7 @@ function Jadwal({ ctx }: { ctx: Ctx }) {
     const eq = eqOf(ctx, s.equipmentId);
     if (!eq || !inRs(ctx, eq.hospitalCode)) return false;
     if (calCat !== "SEMUA" && eq.category !== calCat) return false;
+    if (isTechnician && s.technicianId !== ctx.currentUser?.id) return false;
     if (calTech !== "SEMUA" && String(s.technicianId) !== calTech) return false;
     return (s.plannedDate || s.weekStart).startsWith(monthKey);
   });
@@ -1427,10 +1472,10 @@ function Jadwal({ ctx }: { ctx: Ctx }) {
                 setSelectedDay(e.target.value === TODAY.slice(0, 7) ? TODAY : `${e.target.value}-01`);
               }} /></Field></div>
           <div className="w-44"><Field label="Per teknisi">
-            <select aria-label="Kalender per teknisi" value={calTech} onChange={(e) => setCalTech(e.target.value)}>
-              <option value="SEMUA">Semua teknisi</option>
+            <select aria-label="Kalender per teknisi" value={isTechnician ? String(ctx.currentUser?.id ?? "SEMUA") : calTech} disabled={isTechnician} onChange={(e) => setCalTech(e.target.value)}>
+              {!isTechnician && <option value="SEMUA">Semua teknisi</option>}
               {ctx.data.users.filter((u: Row) => u.role === "Teknisi FMS" && u.active === 1
-                && (ctx.effectiveRs === "SEMUA" || u.hospitalCode === ctx.effectiveRs)).map((u: Row) => <option key={u.id} value={u.id}>{u.name} ({u.hospitalCode})</option>)}
+                && (isTechnician ? u.id === ctx.currentUser?.id : ctx.effectiveRs === "SEMUA" || u.hospitalCode === ctx.effectiveRs)).map((u: Row) => <option key={u.id} value={u.id}>{u.name} ({u.hospitalCode})</option>)}
             </select></Field></div>
           <div className="w-40"><Field label="Per kategori">
             <select aria-label="Kalender per kategori" value={calCat} onChange={(e) => setCalCat(e.target.value)}>
@@ -1658,18 +1703,18 @@ function Peralatan({ ctx }: { ctx: Ctx }) {
     <div className="mt-4 space-y-4">
       <section className="card">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-52 flex-1">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-64">
             <Search size={16} className="absolute left-2.5 top-3 text-[var(--dim)]" />
             <input aria-label="Cari peralatan" placeholder="Cari aset / nama / ruang…" value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }} style={{ paddingLeft: 32 }} />
           </div>
-          <div className="w-40"><select aria-label="Filter kategori peralatan" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
+          <div className="w-full sm:w-44"><select aria-label="Filter kategori peralatan" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
             <option value="SEMUA">Semua kategori</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}
           </select></div>
-          <div className="w-40"><select aria-label="Filter status peralatan" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+          <div className="w-full sm:w-44"><select aria-label="Filter status peralatan" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="SEMUA">Semua status</option><option>Aktif</option><option>Standby</option><option>Rusak</option><option>Non-aktif</option>
           </select></div>
-          <div className="w-44"><select aria-label="Urutkan peralatan" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setPage(1); }}>
+          <div className="w-full sm:w-52"><select aria-label="Urutkan peralatan" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setPage(1); }}>
             <option value="master">Urut: urutan master</option>
             <option value="nama">Urut: nama A–Z</option>
             <option value="risiko">Urut: risiko tertinggi</option>
@@ -1874,7 +1919,7 @@ function EquipmentDetail({ ctx, equipmentId, onClose }: { ctx: Ctx; equipmentId:
       </div>
       <section className="mt-4 rounded-xl bg-[var(--surface2)] p-3">
         <h4 className="font-bold">Buat Portal (pekerjaan di luar PM)</h4>
-        <p className="text-xs text-[var(--dim)]">Form Portal terbuka dengan data peralatan terisi otomatis: {eq.name} ({eq.assetId}), {locationOf(eq)}, {eq.category}. Penugasan dan penutupan dikelola di aplikasi Portal.</p>
+        <p className="text-xs text-[var(--dim)]">Form Portal terbuka dengan data peralatan terisi otomatis: {eq.assetId}, {eq.name}, {locationOf(eq)}, {eq.category}. Penugasan dan penutupan dikelola di aplikasi Portal.</p>
         <div className="mt-2 grid gap-2">
           <Field label="Judul keluhan / pekerjaan"><input {...FIELDS.createPortal.title} aria-label="Judul portal" value={portalTitle} onChange={(e) => setPortalTitle(e.target.value)} placeholder="mis. AHU bunyi berisik, suhu ruangan naik" /></Field>
           <Field label="Keterangan"><textarea {...FIELDS.createPortal.description} aria-label="Keterangan portal" rows={2} value={portalDesc} onChange={(e) => setPortalDesc(e.target.value)} /></Field>
@@ -2255,8 +2300,8 @@ function FormPm({ ctx }: { ctx: Ctx }) {
 
   const submit = async () => {
     if (!schedule || submitting) return;
-    if (!schedule.technicianId && ctx.role !== "Teknisi FMS") {
-      ctx.setNotice("PM ini belum ditetapkan ke teknisi. Tetapkan dulu di Penugasan Mingguan, lalu form dikirim atas nama teknisi pelaksana.");
+    if (!schedule.technicianId || !schedule.plannedDate) {
+      ctx.setNotice("PM ini berstatus Belum dibagi. Kanit menetapkan teknisi dan hari dulu di Penugasan Mingguan, lalu form bisa dikirim.");
       return;
     }
     if (missing.length) { ctx.setNotice(`Masih ada ${missing.length} item wajib belum diisi: ${missing.map((i) => i.code).join(", ")}`); return; }
@@ -2576,6 +2621,7 @@ function ResultCard({ ctx, result, open, onToggle, footer }: {
 
 function PortalView({ ctx }: { ctx: Ctx }) {
   const [status, setStatus] = useState("SEMUA");
+  const [equipmentId, setEquipmentId] = useState("SEMUA");
   const [portalSearch, setPortalSearch] = useState("");
   const [edits, setEdits] = useState<Record<number, { status: string; downtimeHours: number; notOperating: boolean }>>({});
   const [sortBy, setSortBy] = useState("terbaru");
@@ -2583,8 +2629,14 @@ function PortalView({ ctx }: { ctx: Ctx }) {
   const canUpdatePortal = ["Kanit FMS", "Kadep FMS", "FMS Corporate"].includes(ctx.role);
   const scopedPortals = ctx.data.portals.filter((p: Row) =>
     inRs(ctx, eqOf(ctx, p.equipmentId)?.hospitalCode ?? ""));
+  const portalEquipment = [...new Map(scopedPortals.map((p: Row) => {
+    const eq = eqOf(ctx, p.equipmentId);
+    return [p.equipmentId, eq] as const;
+  })).values()].filter(Boolean)
+    .sort((a: Row, b: Row) => a.name.localeCompare(b.name, "id-ID") || a.assetId.localeCompare(b.assetId));
   const rows = scopedPortals.filter((p: Row) =>
     (status === "SEMUA" || p.status === status)
+    && (equipmentId === "SEMUA" || String(p.equipmentId) === equipmentId)
     && (!portalSearch || `${p.number} ${p.title} ${eqOf(ctx, p.equipmentId)?.name ?? ""} ${eqOf(ctx, p.equipmentId)?.assetId ?? ""}`
       .toLowerCase().includes(portalSearch.toLowerCase())));
   const statusRank: Record<string, number> = { Dibuka: 0, Dikerjakan: 1, Closed: 2 };
@@ -2613,11 +2665,17 @@ function PortalView({ ctx }: { ctx: Ctx }) {
           Bila Portal mengirim kondisi tidak beroperasi, status peralatan menjadi rusak dan jadwal PM ditangguhkan; aktif kembali saat portal closed.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div className="w-48"><select aria-label="Filter status portal" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+          <div className="w-full sm:w-48"><select aria-label="Filter status portal" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="SEMUA">Semua status</option><option>Dibuka</option><option>Dikerjakan</option><option>Closed</option>
           </select></div>
-          <div className="w-56"><input aria-label="Cari portal" placeholder="Cari nomor / judul / alat…" value={portalSearch} onChange={(e) => { setPortalSearch(e.target.value); setPage(1); }} /></div>
-          <div className="w-48"><select aria-label="Urutkan portal" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setPage(1); }}>
+          <div className="w-full min-w-0 flex-1 basis-72"><select aria-label="Filter peralatan portal" value={equipmentId} onChange={(e) => { setEquipmentId(e.target.value); setPage(1); }}>
+            <option value="SEMUA">Semua peralatan</option>
+            {portalEquipment.map((eq: Row) => (
+              <option key={eq.id} value={eq.id}>{eq.name} — {eq.assetId} ({eq.hospitalCode})</option>
+            ))}
+          </select></div>
+          <div className="w-full min-w-0 flex-1 basis-64"><input aria-label="Cari portal" placeholder="Cari nomor / judul / nama alat…" value={portalSearch} onChange={(e) => { setPortalSearch(e.target.value); setPage(1); }} /></div>
+          <div className="w-full sm:w-52"><select aria-label="Urutkan portal" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setPage(1); }}>
             <option value="terbaru">Urut: terbaru dibuka</option>
             <option value="terlama">Urut: terlama (umur terbesar)</option>
             <option value="status">Urut: status terbuka dulu</option>
@@ -2686,7 +2744,7 @@ function PortalView({ ctx }: { ctx: Ctx }) {
         {rows.length === 0 ? (
           <EmptyState title="Tidak ada portal pada filter ini"
             description="Coba ubah filter status atau kata pencarian portal."
-            action={<button type="button" className="btn btn-ghost btn-sm" onClick={() => { setStatus("SEMUA"); setPortalSearch(""); setPage(1); }}>Reset filter portal</button>} />
+            action={<button type="button" className="btn btn-ghost btn-sm" onClick={() => { setStatus("SEMUA"); setEquipmentId("SEMUA"); setPortalSearch(""); setPage(1); }}>Reset filter portal</button>} />
         ) : (
           <Pagination page={safePage} pageCount={pageCount} total={rows.length} pageSize={pageSize}
             onPage={setPage} label="portal" />
@@ -2758,7 +2816,7 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
                 return (
                   <optgroup key={rs} label={rs}>
                     {rowsRs.map((e: Row) => (
-                      <option key={e.id} value={e.id}>{e.name} — {e.hospitalCode} ({e.assetId})</option>
+                      <option key={e.id} value={e.id}>{e.hospitalCode} · {e.assetId} — {e.name}</option>
                     ))}
                   </optgroup>
                 );
@@ -2810,7 +2868,7 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
         <KpiCard c={4} label="Portal Periode Ini" value={String(summary.portals12)} sub="Portal korektif + manual pada periode terpilih" tone={summary.portals12 >= 4 ? "bad" : summary.portals12 >= 2 ? "warn" : "good"} />
         <KpiCard c={7} label="Total Downtime" value={`${fmtNum(summary.downtime)} jam`} sub="Tidak beroperasi tercatat pada periode ini" />
         <KpiCard c={5} label="MTBF" value={summary.mtbf ? `${fmtNum(summary.mtbf, 0)} hari` : "—"} sub="Rata-rata waktu antar kerusakan periode ini" />
-        <KpiCard c={6} label="MTTR alat ini" value={summary.mttr ? `${fmtNum(summary.mttr)} jam` : "—"} sub="Rata-rata waktu perbaikan portal periode ini" />
+        <KpiCard c={6} label="MTTR Alat Ini" value={summary.mttr ? `${fmtNum(summary.mttr)} jam` : "—"} sub={`Rata-rata dibuka → closed portal ${eq?.name ?? "alat ini"} periode ini`} />
         <KpiCard c={0} label="Kepatuhan PM Alat" value={summary.pmTotal ? fmtPct(summary.compliance) : "—"} sub={`${summary.pmOnTime} tepat minggu dari ${summary.pmTotal} jatuh tempo · ${summary.pmDone} selesai`} tone={!summary.pmTotal ? undefined : summary.compliance >= 95 ? "good" : "warn"} />
       </div>
 
@@ -2880,7 +2938,8 @@ function Laporan({ ctx }: { ctx: Ctx }) {
   useEffect(() => { setRs(ctx.effectiveRs); }, [ctx.effectiveRs]);
   const rsLabel = rs === "SEMUA" ? "Semua RS (8)" : rs;
   const monthSchedules = ctx.data.schedules.filter((s: Row) =>
-    s.weekStart.startsWith(month) && (rs === "SEMUA" || eqOf(ctx, s.equipmentId)?.hospitalCode === rs));
+    s.weekStart.startsWith(month) && (rs === "SEMUA" || eqOf(ctx, s.equipmentId)?.hospitalCode === rs)
+    && (ctx.role !== "Teknisi FMS" || s.technicianId === ctx.currentUser?.id));
   const c = complianceOf(ctx, monthSchedules);
   const target = Number(setting(ctx, "target_kepatuhan", "95"));
   const toggleSort = (key: typeof sortKey) => {
@@ -2916,7 +2975,8 @@ function Laporan({ ctx }: { ctx: Ctx }) {
 
   const structuredJson = () => {
     const payload = ctx.data.results
-      .filter((r: Row) => inRs(ctx, eqOf(ctx, r.equipmentId)?.hospitalCode ?? ""))
+      .filter((r: Row) => inRs(ctx, eqOf(ctx, r.equipmentId)?.hospitalCode ?? "")
+        && (ctx.role !== "Teknisi FMS" || r.technicianId === ctx.currentUser?.id))
       .map((r: Row) => {
       const eq = eqOf(ctx, r.equipmentId);
       return {
@@ -3125,7 +3185,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
     ["FMS Corporate", "Membuat/merevisi master SOP & template form, kategori, frekuensi; melihat semua RS"],
     ["Kadep FMS", "Mendata peralatan RS-nya, memetakan ke SOP, menyetujui jadwal tahunan, mengatur teknisi & shift"],
     ["Kanit FMS", "Menetapkan teknisi/hari PM mingguan, menerima eskalasi, memverifikasi form, jadwal ulang beralasan"],
-    ["Teknisi FMS", "Menerima notifikasi email, mengisi form PM dari HP, melampirkan foto kamera"],
+    ["Teknisi FMS", "Terkunci RS dan tugasnya sendiri: menerima notifikasi, mengisi form PM tugasnya dari HP, foto kamera. Tidak bisa menetapkan penugasan, memverifikasi, mengubah master, atau mengubah pengaturan."],
     ["Pelapor", "Scan QR peralatan untuk membuka form Portal dengan data terisi otomatis"],
     ["Pemantau", "GM/Director FMS GA MHG & Direktur RS: dashboard dan laporan, baca saja"],
   ];
@@ -3139,8 +3199,12 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
     ["KNF-07 Keamanan", "HTTPS, link form hanya setelah login, kedaluwarsa setelah PM ditutup (produksi)."],
     ["KNF-08 Kemudahan", "Bahasa Indonesia, istilah FMS: Teknisi FMS, Kanit FMS, Kadep FMS."],
   ];
-  const auditRows = ctx.data.auditLogs.filter((a: Row) =>
-    !auditSearch || `${a.actor} ${a.action} ${a.entity} ${a.entityId} ${a.oldValue} ${a.newValue}`.toLowerCase().includes(auditSearch.toLowerCase()));
+  const auditRows = ctx.data.auditLogs.filter((a: Row) => {
+    const actorUser = ctx.data.users.find((u: Row) => u.name === a.actor);
+    const inScope = ctx.isCorporateScope || a.actor === ctx.actor
+      || actorUser?.hospitalCode === ctx.effectiveRs || actorUser?.hospitalCode === "MHG";
+    return inScope && (!auditSearch || `${a.actor} ${a.action} ${a.entity} ${a.entityId} ${a.oldValue} ${a.newValue}`.toLowerCase().includes(auditSearch.toLowerCase()));
+  });
   const visibleUsers = ctx.data.users.filter((u: Row) =>
     ctx.isCorporateScope || u.hospitalCode === ctx.effectiveRs || u.hospitalCode === "MHG");
   const sortedUsers = [...visibleUsers].sort((a: Row, b: Row) => {
@@ -3249,7 +3313,7 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
       <section className="card">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="mr-auto font-extrabold">Audit trail (KNF-01)</h3>
-          <div className="w-64"><input aria-label="Cari audit trail" placeholder="Cari user, aksi, entitas…" value={auditSearch} onChange={(e) => { setAuditSearch(e.target.value); setAuditPage(1); }} /></div>
+          <div className="w-full min-w-0 flex-1 basis-64 sm:w-72 sm:flex-none"><input aria-label="Cari audit trail" placeholder="Cari user, aksi, entitas…" value={auditSearch} onChange={(e) => { setAuditSearch(e.target.value); setAuditPage(1); }} /></div>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => download("audit-trail-pm.csv",
             csvOf(["Waktu ISO 8601", "User", "Aksi", "Entitas", "ID", "Nilai Lama", "Nilai Baru"],
               auditRows.map((a: Row) => [a.createdAt, a.actor, a.action, a.entity, a.entityId, a.oldValue, a.newValue]),
@@ -3315,6 +3379,9 @@ function Pengaturan({ ctx }: { ctx: Ctx }) {
                 ["KF-26–33 Temuan No/abnormal jadi portal, coba ulang, status portal, alat tidak beroperasi", "Gagal: coba ulang portal terkirim lolos, tutup portal mengaktifkan alat padahal portal lain masih terbuka", "Lulus regresi"],
                 ["KF-34–37 Dashboard KPI filter/tren/top-10, laporan Excel/PDF, riwayat MTBF/MTTR, ekspor JSON/CSV + kamus data", "Gagal: sebagian KPI mengabaikan filter, riwayat menampilkan alat RS lain, laporan/JSON bisa lintas RS", "Lulus regresi"],
                 ["Tes Chrome versi live publik (17 Des 2026): label QR, dropdown Riwayat, filter kategori Dashboard, batas teknisi, status Belum dibagi, pencarian global, log notifikasi, KPI Dashboard vs Laporan, badge SOP, label Dibagi oleh, rencana tahunan per RS, Excel .xlsx & PDF unduh langsung", "Gagal di versi statis: QR hanya teks, dropdown Riwayat salah alat, filter kategori tidak menyaring KPI/tabel, teknisi & penugasan lintas RS belum dibatasi, tanpa tanggal tetap Terjadwal, pencarian terpotong, jumlah log notifikasi tidak cocok, KPI beda tanpa label cakupan, badge SOP oval vertikal, rencana tahunan tidak mengikuti filter RS", "Semua diperbaiki & lulus regresi"],
+                ["Sinkronisasi v2026.12.17-2: penanda versi sidebar/footer, QR gambar asli, Belum dibagi tanpa tanggal, dropdown teknisi RS alat, batas peran teknisi, filter teknisi semua KPI, Excel .xlsx, PDF unduh langsung, badge SOP, dropdown Portal nama alat, MTTR alat ini, pencarian/dropdown tidak terpotong, migrasi penugasan lintas RS lama", "Versi artifact Muse belum sejajar versi live statis v2026.12.17-2", "Lulus regresi sinkronisasi"],
+                ["Redesign futuristik v2026.12.17-3: command center deep navy/aurora, glassmorphism, aksen cyan-emas, hero ring kepatuhan, KPI holografik, sidebar/topbar/dock melayang, tabel-form-dialog seragam, terang bersih & gelap imersif, animasi reduced-motion", "Penampilan v2026.12.17-2 elegan tetapi belum mencerminkan teknologi masa depan di semua menu", "Lulus audit visual desktop & HP, terang & gelap; fungsi/data/10 menu/QR/unduh/peran/filter dipertahankan"],
+                ["Revisi sederhana elegan v2026.12.17-4: aurora/glow/grid/kaca berlebihan dihilangkan, navy-putih-abu lembut aksen cyan-emas sangat tipis, hero ringkas, KPI bersih, sidebar/topbar/dock sederhana premium, kartu-tabel-form ringan kontras tinggi, animasi minimal", "Tampilan v2026.12.17-3 terlalu ramai menurut Selamet Efendi", "Lulus audit visual desktop & HP, terang & gelap; fungsi/data/10 menu/QR/unduh/peran/filter dipertahankan"],
                 ["Pengguna, peran per RS, audit trail, pengaturan, hak cipta, terang/gelap, HP/desktop", "Gagal: hapus pengguna berriwayat, email dobel/tak valid, ambang eskalasi terbalik, hapus tanpa konfirmasi", "Lulus regresi"],
                 ["AUDIT ULANG MENYELURUH (setelah loop kerapihan): KF-01–37, 10 menu, filter, CRUD, file, HP/desktop terang/gelap", "Gagal (baru): KPI dashboard/riwayat sebagian mengabaikan filter & tampil 100%/0 hari menyesatkan; jadwal ulang ke masa lalu, RS tak dikenal, peran/RS pengguna, kategori SOP tak cocok, status/risiko import, SOP tanpa no form/satuan, portal closed dibuka lagi & downtime diturunkan lolos; penugasan bisa ke hari blackout; PM harian/mingguan kurang; angka 12abc, verifikasi diri sendiri & kembalikan tanpa catatan lolos; lokasi Lt 5 Lt 5; PDF kehilangan kolom; label QR terbatas 60; font web gagal offline", "Semua diperbaiki & lulus regresi audit ulang"],
               ] as [string, string, string][]).map(([matriks, awal, akhir]) => (

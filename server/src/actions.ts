@@ -42,6 +42,31 @@ function openStatus(technicianId: number | null, plannedDate: string, weekEnd: s
 function isOpenStatus(status: string): boolean {
   return status === "Terjadwal" || status === "Terlambat" || status === "Belum dibagi";
 }
+type ActorUser = { id: number; name: string; role: string; hospitalCode: string; active: number };
+/** Pengguna aktif di balik nama actor (login per orang, KNF-02). */
+async function actorUser(db: Db, actorName: string): Promise<ActorUser | undefined> {
+  return (await db.select().from(schema.users))
+    .find((u) => u.name === actorName && u.active === 1);
+}
+/**
+ * Penegakan peran di server (v2026.12.17-2): teknisi terkunci RS & tugasnya,
+ * tidak bisa menetapkan penugasan, memverifikasi, mengubah master, atau pengaturan.
+ * Mengembalikan pesan penolakan, atau null bila diizinkan.
+ */
+async function denyUnless(
+  db: Db, actorName: string, roles: string[], hospitalCode?: string,
+): Promise<string | null> {
+  const user = await actorUser(db, actorName);
+  if (!user) return `Pengguna "${actorName}" tidak dikenal / tidak aktif. Masuk sebagai pengguna terdaftar dulu.`;
+  if (!roles.includes(user.role)) {
+    return `Peran ${user.role} tidak berhak melakukan tindakan ini (khusus ${roles.join("/")}).`;
+  }
+  if (hospitalCode && user.hospitalCode !== "MHG" && user.hospitalCode !== hospitalCode) {
+    return `Peran ${user.role} dibatasi RS ${user.hospitalCode}, tidak bisa mengubah data ${hospitalCode}.`;
+  }
+  return null;
+}
+const denied = (message: string) => ({ ok: false, message, id: 0 });
 async function audit(db: Db, who: string, action: string, entity: string, entityId: string, oldValue = "", newValue = "") {
   await db.insert(schema.auditLogs).values({
     actor: who, action, entity, entityId, oldValue, newValue, createdAt: nowIso(),
@@ -735,6 +760,9 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denySaveUser = await denyUnless(db, args.actor, ["FMS Corporate", "Kadep FMS"],
+        args.hospitalCode === "MHG" ? undefined : args.hospitalCode);
+      if (denySaveUser) return denied(denySaveUser);
       if (!ROLES.includes(args.role)) return { ok: false, message: `Peran ${args.role} tidak dikenal.`, id: 0 };
       if (![...RS_CODES, "MHG"].includes(args.hospitalCode)) return { ok: false, message: `Kode RS ${args.hospitalCode} tidak dikenal.`, id: 0 };
       if (args.skillGroup && !CATEGORIES.includes(args.skillGroup)) return { ok: false, message: `Grup keahlian ${args.skillGroup} tidak dikenal (HVAC/Electrical/MEP/Sipil).`, id: 0 };
@@ -755,6 +783,27 @@ export const Actions = {
       const values = { name: args.name, role: args.role, hospitalCode: args.hospitalCode, skillGroup: args.skillGroup, shift: args.shift, email: args.email.trim(), active: args.active ? 1 : 0 };
       if (args.id) {
         await db.update(schema.users).set(values).where(eq(schema.users.id, args.id));
+        // Pindah RS / ganti peran / non-aktif: penugasan terbuka yang jadi lintas RS
+        // atau bukan lagi tugas teknisi aktif dibersihkan menjadi Belum dibagi.
+        if (args.role !== "Teknisi FMS" || !args.active) {
+          const open = (await db.select().from(schema.schedules))
+            .filter((x) => x.technicianId === args.id && isOpenStatus(x.status));
+          for (const x of open) {
+            await db.update(schema.schedules)
+              .set({ technicianId: null, plannedDate: "", assignedBy: "", status: "Belum dibagi" })
+              .where(eq(schema.schedules.id, x.id));
+          }
+        } else {
+          const eqsAll = await db.select().from(schema.equipment);
+          const open = (await db.select().from(schema.schedules))
+            .filter((x) => x.technicianId === args.id && isOpenStatus(x.status)
+              && eqsAll.find((e) => e.id === x.equipmentId)?.hospitalCode !== args.hospitalCode);
+          for (const x of open) {
+            await db.update(schema.schedules)
+              .set({ technicianId: null, plannedDate: "", assignedBy: "", status: "Belum dibagi" })
+              .where(eq(schema.schedules.id, x.id));
+          }
+        }
         await audit(db, args.actor, "Ubah pengguna", "Pengguna", String(args.id), "", `${args.name} · ${args.role} · ${args.hospitalCode}`);
         ctx.invalidateQueries();
         return { ok: true, message: `Pengguna ${args.name} diperbarui.`, id: args.id };
@@ -774,6 +823,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [target] = await db.select().from(schema.users).where(eq(schema.users.id, args.id));
       if (!target) return { ok: false, message: "Pengguna tidak ditemukan.", id: 0 };
+      const denyDeleteUser = await denyUnless(db, args.actor, ["FMS Corporate", "Kadep FMS"],
+        target.hospitalCode === "MHG" ? undefined : target.hospitalCode);
+      if (denyDeleteUser) return denied(denyDeleteUser);
       if (target.name === args.actor) return { ok: false, message: "Tidak bisa menghapus akun yang sedang dipakai. Masuk sebagai pengguna lain dulu.", id: 0 };
       const hasHistory = (await db.select().from(schema.schedules)).some((x) => x.technicianId === args.id)
         || (await db.select().from(schema.pmResults)).some((x) => x.technicianId === args.id);
@@ -807,6 +859,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denySop = await denyUnless(db, args.actor, ["FMS Corporate"]);
+      if (denySop) return denied(denySop);
       if (!CATEGORIES.includes(args.category)) return { ok: false, message: `Kategori ${args.category} tidak dikenal.`, id: 0 };
       if (args.skillGroup && !CATEGORIES.includes(args.skillGroup)) return { ok: false, message: `Grup keahlian ${args.skillGroup} tidak dikenal.`, id: 0 };
       if (!["Aktif", "Non-aktif"].includes(args.status)) return { ok: false, message: `Status SOP ${args.status} tidak dikenal.`, id: 0 };
@@ -895,6 +949,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyDeleteSop = await denyUnless(db, args.actor, ["FMS Corporate"]);
+      if (denyDeleteSop) return denied(denyDeleteSop);
       const [sopRow] = await db.select().from(schema.sops).where(eq(schema.sops.id, args.id));
       if (!sopRow) return { ok: false, message: "SOP tidak ditemukan.", id: 0 };
       const used = (await db.select().from(schema.equipment)).filter((e) => e.sopId === args.id);
@@ -924,6 +980,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyEq = await denyUnless(db, args.actor, ["Kadep FMS", "Kanit FMS", "FMS Corporate"], args.hospitalCode);
+      if (denyEq) return denied(denyEq);
       if (!RS_CODES.includes(args.hospitalCode)) return { ok: false, message: `Kode RS ${args.hospitalCode} tidak dikenal (MHJS/MHTG/MHKN/MHBG/MHBD/MHSB/MHJT/MHNS).`, id: 0 };
       if (!CATEGORIES.includes(args.category)) return { ok: false, message: `Kategori ${args.category} tidak dikenal.`, id: 0 };
       if (!["Aktif", "Standby", "Rusak", "Non-aktif"].includes(args.status)) return { ok: false, message: `Status ${args.status} tidak dikenal.`, id: 0 };
@@ -957,6 +1015,18 @@ export const Actions = {
         eqId = row?.id ?? 0;
         await audit(db, who, "Tambah peralatan", "Peralatan", args.assetId, "", `${args.name} · ${args.hospitalCode}`);
       }
+      {
+        // Alat pindah RS: penugasan terbuka ke teknisi RS lama dibersihkan (Belum dibagi).
+        const usersAll = await db.select().from(schema.users);
+        const cross = (await db.select().from(schema.schedules))
+          .filter((x) => x.equipmentId === eqId && isOpenStatus(x.status) && x.technicianId
+            && usersAll.find((u) => u.id === x.technicianId)?.hospitalCode !== args.hospitalCode);
+        for (const x of cross) {
+          await db.update(schema.schedules)
+            .set({ technicianId: null, plannedDate: "", assignedBy: "", status: "Belum dibagi" })
+            .where(eq(schema.schedules.id, x.id));
+        }
+      }
       if (args.status === "Rusak" || args.status === "Non-aktif") {
         const future = (await db.select().from(schema.schedules)).filter((s) => s.equipmentId === eqId && isOpenStatus(s.status));
         for (const s of future) {
@@ -985,6 +1055,8 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [eqRow] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, args.id));
       if (!eqRow) return { ok: false, message: "Peralatan tidak ditemukan.", id: 0 };
+      const denyDeleteEq = await denyUnless(db, args.actor, ["Kadep FMS", "Kanit FMS", "FMS Corporate"], eqRow.hospitalCode);
+      if (denyDeleteEq) return denied(denyDeleteEq);
       const hasHistory = (await db.select().from(schema.pmResults)).some((r) => r.equipmentId === args.id)
         || (await db.select().from(schema.portals)).some((p) => p.equipmentId === args.id);
       if (hasHistory) return { ok: false, message: "Peralatan sudah punya riwayat PM/portal — tidak bisa dihapus demi telusur akreditasi. Ubah status menjadi Non-aktif.", id: 0 };
@@ -1011,6 +1083,9 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyImport = await denyUnless(db, args.actor, ["Kadep FMS", "Kanit FMS", "FMS Corporate"]);
+      if (denyImport) return denied(denyImport);
+      const importActor = await actorUser(db, args.actor);
       const existing = new Set((await db.select().from(schema.equipment)).map((e) => e.assetId.toLowerCase()));
       const sopRows = await db.select().from(schema.sops);
       const sopByNo = new Map(sopRows.map((s) => [s.noSop.toLowerCase(), s]));
@@ -1023,6 +1098,9 @@ export const Actions = {
         const hospitalCode = r.hospitalCode.trim().toUpperCase();
         if (!assetId || !r.name.trim() || !hospitalCode) { errors.push(`Baris ${line}: ID aset/nama/RS kosong`); continue; }
         if (!RS_CODES.includes(hospitalCode)) { errors.push(`Baris ${line}: kode RS ${hospitalCode} tidak dikenal`); continue; }
+        if (importActor && importActor.hospitalCode !== "MHG" && importActor.hospitalCode !== hospitalCode) {
+          errors.push(`Baris ${line}: peran ${importActor.role} dibatasi RS ${importActor.hospitalCode}, tidak bisa import alat ${hospitalCode}`); continue;
+        }
         const category = CATEGORIES.find((c) => c.toLowerCase() === r.category.trim().toLowerCase());
         if (!category) { errors.push(`Baris ${line}: kategori ${r.category || "(kosong)"} tidak dikenal (HVAC/Electrical/MEP/Sipil)`); continue; }
         if (!["Aktif", "Standby", "Rusak", "Non-aktif"].includes(r.status.trim())) { errors.push(`Baris ${line}: status ${r.status} tidak dikenal`); continue; }
@@ -1056,7 +1134,12 @@ export const Actions = {
     description: "Membuat jadwal PM 12 bulan tersebar merata per rumah sakit sebagai draf untuk persetujuan Kadep.",
     request: z.object({ hospitalCode: z.string().min(1).max(10), year: z.number().int().min(2020).max(2100), actor }),
     response: okRes,
-    async handler(ctx, args) { return generateAnnual(ctx, args.hospitalCode, args.year, args.actor); },
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const denyGen = await denyUnless(db, args.actor, ["Kadep FMS", "Kanit FMS", "FMS Corporate"], args.hospitalCode);
+      if (denyGen) return denied(denyGen);
+      return generateAnnual(ctx, args.hospitalCode, args.year, args.actor);
+    },
   }),
 
   approveSchedule: defineAction({
@@ -1065,6 +1148,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyApprove = await denyUnless(db, args.actor, ["Kadep FMS", "FMS Corporate"], args.hospitalCode);
+      if (denyApprove) return denied(denyApprove);
       if (!RS_CODES.includes(args.hospitalCode)) return { ok: false, message: `Kode RS ${args.hospitalCode} tidak dikenal.`, id: 0 };
       const plan = (await db.select().from(schema.annualPlans)).find((p) => p.hospitalCode === args.hospitalCode && p.year === args.year);
       if (!plan) return { ok: false, message: "Belum ada draf jadwal untuk RS dan tahun itu. Buat jadwal dulu.", id: 0 };
@@ -1088,10 +1173,14 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyAssign = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"]);
+      if (denyAssign) return denied(denyAssign);
+      const assignActor = await actorUser(db, args.actor);
       const users = await db.select().from(schema.users);
       const eqs = await db.select().from(schema.equipment);
       const sops = await db.select().from(schema.sops);
       let count = 0;
+      let incomplete = 0;
       const skipped: string[] = [];
       const warnings: string[] = [];
       const blackouts = await db.select().from(schema.blackouts);
@@ -1102,6 +1191,10 @@ export const Actions = {
         const [sch] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, a.scheduleId));
         if (!sch) { skipped.push(`jadwal ${a.scheduleId} tidak ditemukan`); continue; }
         const eqRow0 = eqs.find((e) => e.id === sch.equipmentId);
+        if (assignActor && assignActor.hospitalCode !== "MHG" && eqRow0
+          && assignActor.hospitalCode !== eqRow0.hospitalCode) {
+          skipped.push(`${eqRow0.name}: peran ${assignActor.role} dibatasi RS ${assignActor.hospitalCode}, peralatan di ${eqRow0.hospitalCode}`); continue;
+        }
         if (sch.status === "Selesai" || sch.status === "Ditangguhkan") {
           skipped.push(`${eqRow0?.name ?? sch.id} berstatus ${sch.status}`); continue;
         }
@@ -1130,7 +1223,10 @@ export const Actions = {
           status: openStatus(a.technicianId, a.plannedDate, sch.weekEnd),
         }).where(eq(schema.schedules.id, a.scheduleId));
         count++;
-        if (args.sendNotification && a.technicianId) {
+        if (!a.technicianId || !a.plannedDate) incomplete++;
+        // Tanpa teknisi/hari statusnya Belum dibagi: notifikasi penugasan
+        // baru dikirim setelah teknisi DAN hari ditetapkan.
+        if (args.sendNotification && a.technicianId && a.plannedDate) {
           const tech = users.find((u) => u.id === a.technicianId);
           const eqRow = eqs.find((e) => e.id === sch.equipmentId);
           const sop = sops.find((s) => s.id === eqRow?.sopId);
@@ -1146,7 +1242,7 @@ export const Actions = {
       ctx.invalidateQueries();
       return {
         ok: count > 0,
-        message: `${count} penugasan ditetapkan${args.sendNotification && count ? " dan notifikasi email terkirim ke teknisi (simulasi kanal email)" : ""}.${skipped.length ? ` Dilewati ${skipped.length}: ${skipped.slice(0, 4).join("; ")}.` : ""}${warnings.length ? ` Peringatan: ${warnings.slice(0, 3).join("; ")}.` : ""}`,
+        message: `${count} penugasan ditetapkan${args.sendNotification && count > incomplete ? " dan notifikasi email terkirim ke teknisi yang sudah lengkap teknisi+hari (simulasi kanal email)" : ""}.${incomplete ? ` ${incomplete} masih Belum dibagi karena teknisi/hari belum lengkap.` : ""}${skipped.length ? ` Dilewati ${skipped.length}: ${skipped.slice(0, 4).join("; ")}.` : ""}${warnings.length ? ` Peringatan: ${warnings.slice(0, 3).join("; ")}.` : ""}`,
         id: count,
       };
     },
@@ -1158,6 +1254,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyAuto = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"], args.hospitalCode);
+      if (denyAuto) return denied(denyAuto);
       if (!RS_CODES.includes(args.hospitalCode)) return { ok: false, message: `Kode RS ${args.hospitalCode} tidak dikenal.`, id: 0 };
       if (!isValidDateKey(args.weekStart)) return { ok: false, message: "Tanggal minggu tidak valid.", id: 0 };
       const users = (await db.select().from(schema.users)).filter((u) => u.role === "Teknisi FMS" && u.active === 1 && u.hospitalCode === args.hospitalCode);
@@ -1214,6 +1312,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [sch] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, args.scheduleId));
       if (!sch) return { ok: false, message: "Jadwal tidak ditemukan.", id: 0 };
+      const [schEq] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, sch.equipmentId));
+      const denyResched = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"], schEq?.hospitalCode);
+      if (denyResched) return denied(denyResched);
       if (sch.status === "Selesai") return { ok: false, message: "PM sudah selesai, tidak bisa dijadwal ulang. Riwayatnya terkunci untuk kepatuhan.", id: 0 };
       if (sch.status === "Ditangguhkan") return { ok: false, message: "PM ditangguhkan karena peralatan rusak/non-aktif. Aktifkan peralatan dulu.", id: 0 };
       if (!isValidDateKey(args.newWeekStart)) return { ok: false, message: "Tanggal minggu baru tidak valid.", id: 0 };
@@ -1267,6 +1368,14 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const submitActor = await actorUser(db, args.actor);
+      if (!submitActor) return denied(`Pengguna "${args.actor}" tidak dikenal / tidak aktif. Masuk sebagai pengguna terdaftar dulu.`);
+      if (!["Teknisi FMS", "Kanit FMS", "Kadep FMS", "FMS Corporate"].includes(submitActor.role)) {
+        return denied(`Peran ${submitActor.role} tidak mengisi form PM.`);
+      }
+      if (submitActor.role === "Teknisi FMS" && submitActor.id !== args.technicianId) {
+        return denied("Teknisi hanya dapat mengisi form PM tugasnya sendiri.");
+      }
       const [sch] = await db.select().from(schema.schedules).where(eq(schema.schedules.id, args.scheduleId));
       if (!sch) return { ok: false, message: "Jadwal PM tidak ditemukan.", id: 0 };
       if (sch.status === "Ditangguhkan") return { ok: false, message: "PM ditangguhkan karena peralatan rusak/non-aktif, form tidak bisa dikirim.", id: 0 };
@@ -1276,7 +1385,10 @@ export const Actions = {
         return { ok: false, message: `Form PM ini sudah terkirim (${activeResult?.verificationStatus ?? "Selesai"}). Satu jadwal hanya satu hasil; bila dikembalikan verifikator, form bisa dikirim ulang.`, id: 0 };
       }
       const [eqRow] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, sch.equipmentId));
-      if (!args.technicianId || !sch.technicianId) return { ok: false, message: "PM ini berstatus Belum dibagi. Kanit menetapkan teknisi dan hari di Penugasan Mingguan sebelum form dikirim.", id: 0 };
+      if (submitActor.hospitalCode !== "MHG" && eqRow && submitActor.hospitalCode !== eqRow.hospitalCode) {
+        return denied(`Peran ${submitActor.role} dibatasi RS ${submitActor.hospitalCode}, peralatan di ${eqRow.hospitalCode}.`);
+      }
+      if (!args.technicianId || !sch.technicianId || !sch.plannedDate) return { ok: false, message: "PM ini berstatus Belum dibagi. Kanit menetapkan teknisi dan hari di Penugasan Mingguan sebelum form dikirim.", id: 0 };
       if (sch.technicianId !== args.technicianId) return { ok: false, message: "PM ini tugas teknisi lain. Teknisi hanya dapat mengisi form PM yang ditugaskan kepadanya.", id: 0 };
       const [techRow] = await db.select().from(schema.users).where(eq(schema.users.id, args.technicianId));
       if (!techRow || techRow.role !== "Teknisi FMS" || techRow.active !== 1) {
@@ -1402,6 +1514,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [res] = await db.select().from(schema.pmResults).where(eq(schema.pmResults.id, args.resultId));
       if (!res) return { ok: false, message: "Hasil PM tidak ditemukan.", id: 0 };
+      const [resEq] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, res.equipmentId));
+      const denyVerify = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"], resEq?.hospitalCode);
+      if (denyVerify) return denied(denyVerify);
       if (!["Terverifikasi", "Dikembalikan"].includes(args.decision)) return { ok: false, message: "Keputusan verifikasi harus Setujui atau Kembalikan.", id: 0 };
       if (args.decision === "Dikembalikan" && args.note.trim().length < 3) {
         return { ok: false, message: "Catatan verifikator wajib diisi bila form dikembalikan, agar teknisi tahu yang harus diperbaiki.", id: 0 };
@@ -1439,6 +1554,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [res] = await db.select().from(schema.pmResults).where(eq(schema.pmResults.id, args.resultId));
       if (!res) return { ok: false, message: "Hasil PM tidak ditemukan.", id: 0 };
+      const [cancelEq] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, res.equipmentId));
+      const denyCancel = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"], cancelEq?.hospitalCode);
+      if (denyCancel) return denied(denyCancel);
       if (res.verificationStatus === "Terverifikasi") return { ok: false, message: "Form sudah terverifikasi dan terkunci, tidak bisa dibatalkan. Buat portal korektif bila ada temuan susulan.", id: 0 };
       if (res.verificationStatus === "Dibatalkan") return { ok: false, message: "Hasil PM ini sudah dibatalkan sebelumnya.", id: 0 };
       await db.update(schema.pmResults).set({ verificationStatus: "Dibatalkan", cancelledReason: args.reason }).where(eq(schema.pmResults.id, args.resultId));
@@ -1466,6 +1584,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [eqRow] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, args.equipmentId));
       if (!eqRow) return { ok: false, message: "Peralatan tidak ditemukan.", id: 0 };
+      const denyCreatePortal = await denyUnless(db, args.actor,
+        ["Teknisi FMS", "Kanit FMS", "Kadep FMS", "FMS Corporate", "Pelapor"], eqRow.hospitalCode);
+      if (denyCreatePortal) return denied(denyCreatePortal);
       const dupOpen = (await db.select().from(schema.portals))
         .find((x) => x.equipmentId === args.equipmentId && x.status !== "Closed"
           && x.title.trim().toLowerCase() === args.title.trim().toLowerCase());
@@ -1501,6 +1622,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [portal] = await db.select().from(schema.portals).where(eq(schema.portals.id, args.portalId));
       if (!portal) return { ok: false, message: "Portal tidak ditemukan.", id: 0 };
+      const [portalEq] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, portal.equipmentId));
+      const denyPortal = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"], portalEq?.hospitalCode);
+      if (denyPortal) return denied(denyPortal);
       if (!["Dibuka", "Dikerjakan", "Closed"].includes(args.status)) return { ok: false, message: `Status portal ${args.status} tidak dikenal.`, id: 0 };
       if (portal.status === "Closed" && args.status !== "Closed") {
         return { ok: false, message: `Portal ${portal.number} sudah Closed dan tidak bisa dibuka lagi. Buat portal baru bila masalah muncul kembali.`, id: 0 };
@@ -1548,6 +1672,9 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [portal] = await db.select().from(schema.portals).where(eq(schema.portals.id, args.portalId));
       if (!portal) return { ok: false, message: "Portal tidak ditemukan.", id: 0 };
+      const [retryEq] = await db.select().from(schema.equipment).where(eq(schema.equipment.id, portal.equipmentId));
+      const denyRetry = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"], retryEq?.hospitalCode);
+      if (denyRetry) return denied(denyRetry);
       if (!portal.syncStatus.includes("Gagal")) return { ok: false, message: `Portal ${portal.number} sudah terkirim ke aplikasi Portal, tidak perlu dicoba ulang.`, id: 0 };
       await db.update(schema.portals).set({ syncStatus: "Terkirim ke Portal", retryCount: portal.retryCount + 1 }).where(eq(schema.portals.id, args.portalId));
       await audit(db, args.actor, "Coba ulang kirim portal", "Portal", portal.number, portal.syncStatus, "Terkirim ke Portal");
@@ -1565,6 +1692,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyBlackout = await denyUnless(db, args.actor, ["Kadep FMS", "Kanit FMS", "FMS Corporate"], args.hospitalCode);
+      if (denyBlackout) return denied(denyBlackout);
       if (!RS_CODES.includes(args.hospitalCode)) return { ok: false, message: `Kode RS ${args.hospitalCode} tidak dikenal.`, id: 0 };
       if (!isValidDateKey(args.date)) return { ok: false, message: "Tanggal blackout tidak valid.", id: 0 };
       if (!["Blackout ruang kritis", "Hari libur nasional", "Shutdown terencana"].includes(args.kind)) {
@@ -1602,6 +1731,8 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       const [exists] = await db.select().from(schema.blackouts).where(eq(schema.blackouts.id, args.id));
       if (!exists) return { ok: false, message: "Blackout tidak ditemukan.", id: 0 };
+      const denyDeleteBlackout = await denyUnless(db, args.actor, ["Kadep FMS", "Kanit FMS", "FMS Corporate"], exists.hospitalCode);
+      if (denyDeleteBlackout) return denied(denyDeleteBlackout);
       await db.delete(schema.blackouts).where(eq(schema.blackouts.id, args.id));
       await audit(db, args.actor, "Hapus blackout", "Blackout", String(args.id));
       ctx.invalidateQueries();
@@ -1615,6 +1746,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denyRemind = await denyUnless(db, args.actor, ["Kanit FMS", "Kadep FMS", "FMS Corporate"]);
+      if (denyRemind) return denied(denyRemind);
       const settingsRows = await db.select().from(schema.settings);
       const get = (k: string, d: number) => Number(settingsRows.find((s) => s.key === k)?.value ?? d);
       const escKanit = get("eskalasi_kanit_hari", 1);
@@ -1668,6 +1801,8 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
+      const denySettings = await denyUnless(db, args.actor, ["FMS Corporate", "Kadep FMS"]);
+      if (denySettings) return denied(denySettings);
       if (args.targetKepatuhan < 50) return { ok: false, message: "Target kepatuhan minimal 50%. Target lazim FMS adalah 95%.", id: 0 };
       if (args.eskalasiKadep < args.eskalasiKanit) {
         return { ok: false, message: `Ambang eskalasi Kadep (${args.eskalasiKadep} hari) tidak boleh lebih kecil dari Kanit (${args.eskalasiKanit} hari). Eskalasi bertingkat: Kanit dulu, lalu Kadep.`, id: 0 };

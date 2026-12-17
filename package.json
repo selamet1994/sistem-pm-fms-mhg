@@ -1,6 +1,6 @@
 {
   "name": "sistem-pm-fms-mhg",
-  "version": "2026.12.17-2",
+  "version": "2026.12.17-4",
   "private": true,
   "description": "Sistem PM FMS MHG — preventive maintenance FMS rumah sakit: master SOP/form, inventaris 8 RS, jadwal PM 12 bulan, penugasan mingguan Kanit, form PM HP, verifikasi, portal korektif, riwayat, dashboard KPI.",
   "author": "Selamet Efendi",
