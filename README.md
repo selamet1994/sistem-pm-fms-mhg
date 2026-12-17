@@ -3,6 +3,8 @@
 Web **preventive maintenance (PM) FMS rumah sakit** untuk MHG (Mayapada Healthcare Group), tahap 1. Sistem menjalankan jadwal PM dari SOP FMS secara otomatis, mencatat hasilnya terpusat, dan menampilkan kinerjanya di dashboard.
 
 > © 2026 Selamet Efendi MHKN. Lihat [LICENSE](LICENSE).
+>
+> Versi **2026.12.17-2** — sinkron dengan perbaikan versi live statis: penanda versi terlihat, peran teknisi dibatasi RS sendiri dan tugasnya, penugasan lintas RS ditolak, status Belum dibagi tanpa teknisi/hari, filter teknisi konsisten di seluruh KPI dashboard, pencarian global dropdown hasil, dropdown peralatan menampilkan nama, label MTTR per alat, badge status tidak meregang, dan label QR gambar asli.
 
 ## Fitur
 

@@ -15,6 +15,7 @@ import { api } from "./api";
 import { csvOf, download, downloadPdf, downloadXlsx, escHtml, fmtDate, fmtDateTime, fmtNum, fmtPct, joinParts, locationOf, monthLabel } from "./reporting";
 
 const FIELDS = actionFields<typeof Actions>();
+const APP_VERSION = "2026.12.17-2";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
@@ -455,6 +456,7 @@ export function App() {
           <div className="brand mb-2">
             <div className="flex items-center gap-2 text-lg font-extrabold"><span className="navicon"><Gauge size={19} /></span> PM FMS · MHG</div>
             <p className="mt-1.5 text-xs text-slate-300">Preventive Maintenance utilitas &amp; fasilitas 8 rumah sakit Mayapada Healthcare Group</p>
+            <p className="mt-2"><span className="inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 text-[10px] font-extrabold text-[#10243a]">v{APP_VERSION}</span></p>
           </div>
           <button type="button" className="navbtn" onClick={() => setCommandOpen(true)}
             aria-label="Cari menu, peralatan, SOP, portal, atau pengguna (Ctrl+K)" aria-keyshortcuts="Control+K">
@@ -564,7 +566,7 @@ export function App() {
           <footer className="mt-10 pt-4 text-center text-xs text-[var(--dim)]">
             <div aria-hidden className="mx-auto mb-3 h-px w-24" style={{ background: "var(--gold)" }} />
             Sistem PM FMS MHG — tahap 1 (KF-01 s.d. KF-37) · Data berlabel CONTOH adalah data uji, ganti dengan data master resmi FMS Corporate & Kadep unit.
-            <div className="mt-1 font-semibold">© 2026 Selamet Efendi MHKN</div>
+            <div className="mt-1 font-semibold">© 2026 Selamet Efendi MHKN · Versi {APP_VERSION}</div>
           </footer>
         </main>
       </div>
@@ -756,21 +758,32 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
     && (technician === "SEMUA" || String(r.technicianId) === technician));
   const verifyOld = verifyPending.filter((r: Row) =>
     (Date.now() - new Date(r.finishedAt).getTime()) / 86400000 > 2);
+  // Filter teknisi berlaku juga untuk portal/MTTR/downtime: portal terkait teknisi
+  // bila pelapornya teknisi itu atau hasil PM asal portal dikerjakan teknisi itu.
+  const portalTech = (p: Row) => {
+    if (technician === "SEMUA") return true;
+    const techName = userOf(ctx, Number(technician))?.name;
+    const res = ctx.data.results.find((r: Row) => r.id === p.resultId);
+    return p.reporter === techName || String(res?.technicianId) === technician || res?.technicianName === techName;
+  };
   const openPortals = ctx.data.portals.filter((p: Row) =>
-    p.status !== "Closed" && p.source === "Temuan PM"
+    p.status !== "Closed" && p.source === "Temuan PM" && portalTech(p)
     && eqMatchesFilter(eqOf(ctx, p.equipmentId)));
   const closedPortals = ctx.data.portals.filter((p: Row) =>
-    p.status === "Closed" && p.closedAt && p.closedAt.slice(0, 10) >= periodStart
+    p.status === "Closed" && p.closedAt && p.closedAt.slice(0, 10) >= periodStart && portalTech(p)
     && eqMatchesFilter(eqOf(ctx, p.equipmentId)));
   const mttr = closedPortals.length
     ? closedPortals.reduce((sum: number, p: Row) => sum + (new Date(p.closedAt).getTime() - new Date(p.openedAt).getTime()) / 3600000, 0) / closedPortals.length
     : 0;
   const downtime = ctx.data.portals
-    .filter((p: Row) => eqMatchesFilter(eqOf(ctx, p.equipmentId)) && p.openedAt.slice(0, 10) >= periodStart)
+    .filter((p: Row) => eqMatchesFilter(eqOf(ctx, p.equipmentId)) && portalTech(p) && p.openedAt.slice(0, 10) >= periodStart)
     .reduce((sum: number, p: Row) => sum + (p.downtimeHours || 0), 0);
   const scopedEq = ctx.data.equipment.filter((e: Row) => inRs(ctx, e.hospitalCode));
+  const techEqIds = technician === "SEMUA" ? null
+    : new Set(schedules.filter((x: Row) => String(x.technicianId) === technician).map((x: Row) => x.equipmentId));
   const activeEq = scopedEq.filter((e: Row) => (e.status === "Aktif" || e.status === "Standby")
-    && (category === "SEMUA" || e.category === category));
+    && (category === "SEMUA" || e.category === category)
+    && (!techEqIds || techEqIds.has(e.id)));
   const mapped = activeEq.filter((e: Row) => e.sopId);
   const lateResults = ctx.data.results.filter((r: Row) => {
     const s = schedules.find((x) => x.id === r.scheduleId);
@@ -808,19 +821,20 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
 
   const topPortal = useMemo(() => {
     const counts = new Map<number, number>();
-    for (const p of ctx.data.portals) { if (!eqMatchesFilter(eqOf(ctx, p.equipmentId))) continue; counts.set(p.equipmentId, (counts.get(p.equipmentId) ?? 0) + 1); }
+    for (const p of ctx.data.portals) { if (!eqMatchesFilter(eqOf(ctx, p.equipmentId)) || !portalTech(p)) continue; counts.set(p.equipmentId, (counts.get(p.equipmentId) ?? 0) + 1); }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx.data, ctx.effectiveRs, category]);
+  }, [ctx.data, ctx.effectiveRs, category, technician]);
 
   const techLoad = useMemo(() => {
     const map = new Map<number, number>();
     for (const s of schedules.filter((x) => x.weekStart === THIS_MONDAY && x.technicianId
+      && (technician === "SEMUA" || String(x.technicianId) === technician)
       && eqMatchesFilter(eqOf(ctx, x.equipmentId)))) {
       map.set(s.technicianId, (map.get(s.technicianId) ?? 0) + s.durationMinutes);
     }
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [ctx.data, schedules, category, ctx.effectiveRs]);
+  }, [ctx.data, schedules, category, ctx.effectiveRs, technician]);
   const maxLoad = Math.max(1, ...techLoad.map(([, v]) => v));
 
   return (
@@ -828,7 +842,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
       <section className="hero">
         <div className="grid gap-4 p-5 lg:grid-cols-[1.4fr_1fr]">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#d9bc7a] sm:text-xs sm:tracking-widest">Command center PM · {ctx.effectiveRs === "SEMUA" ? "8 RS MHG" : ctx.effectiveRs} <span className="ml-1 inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 align-middle text-[10px] font-extrabold tracking-normal text-[#10243a]">DATA CONTOH</span></p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#d9bc7a] sm:text-xs sm:tracking-widest">Command center PM · {ctx.effectiveRs === "SEMUA" ? "8 RS MHG" : ctx.effectiveRs} <span className="ml-1 inline-block whitespace-nowrap rounded bg-[#c9a45c] px-1.5 py-0.5 align-middle text-[10px] font-extrabold tracking-normal text-[#10243a]">DATA CONTOH · v{APP_VERSION}</span></p>
             <h2 className="mt-1 text-2xl font-extrabold leading-tight sm:text-3xl">
               Kepatuhan PM {kpi.total ? fmtPct(kpi.compliance) : "—"} <span className="text-base font-semibold text-slate-300">dari target ≥{fmtPct(target)}</span>
             </h2>
@@ -870,7 +884,7 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
           { cat: "MEP", icon: <Building2 size={22} />, desc: "Plumbing, gas medis & mekanikal" },
           { cat: "Sipil", icon: <HardHat size={22} />, desc: "Gedung, struktur & arsitektur" },
         ]).map(({ cat, icon, desc }) => {
-          const eqCount = scopedEq.filter((e: Row) => e.category === cat && e.status !== "Non-aktif").length;
+          const eqCount = scopedEq.filter((e: Row) => e.category === cat && e.status !== "Non-aktif" && (!techEqIds || techEqIds.has(e.id))).length;
           const weekCount = schedules.filter((x: Row) => x.weekStart === THIS_MONDAY && x.status !== "Ditangguhkan" && inRs(ctx, eqOf(ctx, x.equipmentId)?.hospitalCode ?? "") && eqOf(ctx, x.equipmentId)?.category === cat && (technician === "SEMUA" || String(x.technicianId) === technician)).length;
           const selected = category === cat;
           return (
@@ -1860,7 +1874,7 @@ function EquipmentDetail({ ctx, equipmentId, onClose }: { ctx: Ctx; equipmentId:
       </div>
       <section className="mt-4 rounded-xl bg-[var(--surface2)] p-3">
         <h4 className="font-bold">Buat Portal (pekerjaan di luar PM)</h4>
-        <p className="text-xs text-[var(--dim)]">Form Portal terbuka dengan data peralatan terisi otomatis: {eq.assetId}, {eq.name}, {locationOf(eq)}, {eq.category}. Penugasan dan penutupan dikelola di aplikasi Portal.</p>
+        <p className="text-xs text-[var(--dim)]">Form Portal terbuka dengan data peralatan terisi otomatis: {eq.name} ({eq.assetId}), {locationOf(eq)}, {eq.category}. Penugasan dan penutupan dikelola di aplikasi Portal.</p>
         <div className="mt-2 grid gap-2">
           <Field label="Judul keluhan / pekerjaan"><input {...FIELDS.createPortal.title} aria-label="Judul portal" value={portalTitle} onChange={(e) => setPortalTitle(e.target.value)} placeholder="mis. AHU bunyi berisik, suhu ruangan naik" /></Field>
           <Field label="Keterangan"><textarea {...FIELDS.createPortal.description} aria-label="Keterangan portal" rows={2} value={portalDesc} onChange={(e) => setPortalDesc(e.target.value)} /></Field>
@@ -2724,7 +2738,7 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
 
   const periodLabel = period === "12bulan" ? "12 bulan terakhir" : period === "tahun" ? `Tahun ${TODAY.slice(0, 4)}` : "Semua riwayat";
   const kindLabel = kind === "SEMUA" ? "PM + Portal" : kind;
-  const summaryLine = `Portal periode ini: ${summary.portals12} | Downtime: ${fmtNum(summary.downtime)} jam | MTBF: ${summary.mtbf ? fmtNum(summary.mtbf, 0) + " hari" : "-"} | MTTR: ${summary.mttr ? fmtNum(summary.mttr) + " jam" : "-"} | Kepatuhan PM: ${summary.pmTotal ? fmtPct(summary.compliance) : "-"} (${summary.pmOnTime} tepat minggu dari ${summary.pmTotal} jatuh tempo, ${summary.pmDone} selesai)`;
+  const summaryLine = `Portal periode ini: ${summary.portals12} | Downtime: ${fmtNum(summary.downtime)} jam | MTBF: ${summary.mtbf ? fmtNum(summary.mtbf, 0) + " hari" : "-"} | MTTR alat ini: ${summary.mttr ? fmtNum(summary.mttr) + " jam" : "-"} | Kepatuhan PM: ${summary.pmTotal ? fmtPct(summary.compliance) : "-"} (${summary.pmOnTime} tepat minggu dari ${summary.pmTotal} jatuh tempo, ${summary.pmDone} selesai)`;
   const exportRows = (): (string | number)[][] => timeline.map((t) => t.kind === "PM"
     ? [fmtDateTime(t.date), "PM", t.result.noForm + " rev " + t.result.formRevision, t.result.technicianName,
        ctx.data.answers.filter((a: Row) => a.resultId === t.result.id && a.abnormal === 1).map((a: Row) => `${a.itemCode}=${a.value}`).join(", ") || "Semua item memenuhi standar",
@@ -2744,7 +2758,7 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
                 return (
                   <optgroup key={rs} label={rs}>
                     {rowsRs.map((e: Row) => (
-                      <option key={e.id} value={e.id}>{e.hospitalCode} · {e.assetId} — {e.name}</option>
+                      <option key={e.id} value={e.id}>{e.name} — {e.hospitalCode} ({e.assetId})</option>
                     ))}
                   </optgroup>
                 );
@@ -2796,7 +2810,7 @@ function Riwayat({ ctx }: { ctx: Ctx }) {
         <KpiCard c={4} label="Portal Periode Ini" value={String(summary.portals12)} sub="Portal korektif + manual pada periode terpilih" tone={summary.portals12 >= 4 ? "bad" : summary.portals12 >= 2 ? "warn" : "good"} />
         <KpiCard c={7} label="Total Downtime" value={`${fmtNum(summary.downtime)} jam`} sub="Tidak beroperasi tercatat pada periode ini" />
         <KpiCard c={5} label="MTBF" value={summary.mtbf ? `${fmtNum(summary.mtbf, 0)} hari` : "—"} sub="Rata-rata waktu antar kerusakan periode ini" />
-        <KpiCard c={6} label="MTTR" value={summary.mttr ? `${fmtNum(summary.mttr)} jam` : "—"} sub="Rata-rata waktu perbaikan portal periode ini" />
+        <KpiCard c={6} label="MTTR alat ini" value={summary.mttr ? `${fmtNum(summary.mttr)} jam` : "—"} sub="Rata-rata waktu perbaikan portal periode ini" />
         <KpiCard c={0} label="Kepatuhan PM Alat" value={summary.pmTotal ? fmtPct(summary.compliance) : "—"} sub={`${summary.pmOnTime} tepat minggu dari ${summary.pmTotal} jatuh tempo · ${summary.pmDone} selesai`} tone={!summary.pmTotal ? undefined : summary.compliance >= 95 ? "good" : "warn"} />
       </div>
 
