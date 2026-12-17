@@ -56,10 +56,13 @@ textarea{width:100%;min-height:70px}
 .kpi .value{font-size:30px;font-weight:800;margin:4px 0}
 .kpi .note{color:var(--dim);font-size:13px}
 .cat{cursor:pointer;text-align:left;width:100%}
+.cat.active{outline:3px solid var(--gold2);outline-offset:-3px}
+.qrbox{display:grid;place-items:center;margin:10px auto}.qrbox svg{width:190px;height:190px;background:#fff;padding:8px;border-radius:8px}
+select:disabled,input:disabled{opacity:.55;cursor:not-allowed}
 .cat .value{font-size:24px;font-weight:800}
 .bar{height:10px;background:var(--surface2);border-radius:999px;overflow:hidden;margin:8px 0}
 .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--navy2),var(--gold2))}
-.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--border);background:var(--surface2);white-space:nowrap}
+.pill{display:inline-block;align-self:flex-start;flex:0 0 auto;line-height:1.35;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--border);background:var(--surface2);white-space:nowrap}
 .pill.good{color:var(--good);border-color:var(--good)} .pill.warn{color:var(--warn);border-color:var(--warn)} .pill.bad{color:var(--bad);border-color:var(--bad)} .pill.gold{color:#8a6a2f;border-color:var(--gold)}
 [data-theme="dark"] .pill.gold{color:var(--gold2)}
 .tablewrap{overflow:auto;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
@@ -247,20 +250,32 @@ function seed(){
  notifySim("Andi Pratama (CONTOH)","Penugasan PM","Penugasan PM minggu ini: AHU ICU Lantai 5");
  notifySim("Selamet Efendi","Eskalasi Terlambat","Eskalasi: PM terlambat melewati minggu jadwal");
  audit("Seed data CONTOH","Sistem","Data contoh realistis berlabel CONTOH untuk uji end-to-end");
- save();
+ sanitize();save();
 }
-function load(){try{const raw=localStorage.getItem(LS_KEY);if(raw){DB=JSON.parse(raw);if(DB&&DB.equipment)return}}catch(e){} seed()}
+function load(){try{const raw=localStorage.getItem(LS_KEY);if(raw){DB=JSON.parse(raw);if(DB&&DB.equipment){sanitize();return}}}catch(e){} seed()}
+function sanitize(){
+ RS.forEach(([code])=>{if(!DB.users.find(u=>u.role==="Teknisi FMS"&&u.rs===code))
+  DB.users.push({id:uid("u"),name:"Teknisi "+code+" (CONTOH)",role:"Teknisi FMS",rs:code,skill:"Electrical",email:"teknisi."+code.toLowerCase()+"@example.com",shift:"Pagi"})});
+ DB.schedules.forEach(sch=>{if(!sch.technician||sch.status==="Selesai")return;const eq=eqById(sch.equipmentId),u=DB.users.find(x=>x.name===sch.technician);
+  if(eq&&u&&u.rs!==eq.rs){sch.technician="";sch.assignedBy="Perlu dibagi ulang (teknisi lintas RS)"}});
+}
 const eqById=id=>DB.equipment.find(e=>e.id===id);
 const sopById=id=>DB.sops.find(s=>s.id===id);
 function freqOf(sch){const eq=eqById(sch.equipmentId),sop=eq?sopById(eq.sopId):null;return sop?sop.freqs.find(f=>f.id===sch.freqId)||sop.freqs[0]:null}
-function inRs(eq){return rsFilter==="ALL"||eq.rs===rsFilter}
-function statusPill(st){const cls=st==="Selesai"||st==="Closed"||st==="Terverifikasi"||st==="Aktif"||st==="Disetujui"?"good":st==="Terlambat"||st==="Rusak"?"bad":st==="Menunggu Verifikasi"||st==="Dibuka"||st==="Dikerjakan"||st==="Draf"?"warn":"gold";return `<span class="pill ${cls}">${esc(st)}</span>`}
+function currentUser(){return DB.users.find(u=>u.name===roleName)||null}
+function isTech(){const u=currentUser();return !!u&&u.role==="Teknisi FMS"}
+function canManage(){const u=currentUser();return !!u&&["Kanit FMS","Kadep FMS","FMS Corporate"].includes(u.role)}
+function inRs(eq){const u=currentUser();if(u&&u.role==="Teknisi FMS")return eq.rs===u.rs;return rsFilter==="ALL"||eq.rs===rsFilter}
+function matchCat(eq){return !filters.cat||eq.category===filters.cat}
+function displayStatus(sch){return sch.status==="Terjadwal"&&(!sch.technician||!sch.plannedDate)?"Belum dibagi":sch.status}
+function statusPill(st){const cls=st==="Selesai"||st==="Closed"||st==="Terverifikasi"||st==="Aktif"||st==="Disetujui"?"good":st==="Terlambat"||st==="Rusak"?"bad":st==="Menunggu Verifikasi"||st==="Belum dibagi"||st==="Dibuka"||st==="Dikerjakan"||st==="Draf"?"warn":"gold";return `<span class="pill ${cls}">${esc(st)}</span>`}
 /* ===== KPI ===== */
 function schedFiltered(){
  const today=todayKey();
  return DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);if(!eq||!inRs(eq))return false;
   if(filters.cat&&eq.category!==filters.cat)return false;
   if(filters.tech&&s.technician!==filters.tech)return false;
+  if(filters.period==="12bln"&&s.weekStart<addDays(today,-365))return false;
   if(filters.period==="bulan"&&s.weekStart.slice(0,7)!==today.slice(0,7))return false;
   if(filters.period==="tahun"&&s.year!==+today.slice(0,4))return false;
   return true})}
@@ -268,15 +283,15 @@ function kpi(){
  const today=todayKey(),thisMon=mondayOf(today);
  const past=schedFiltered().filter(s=>s.weekEnd<today||s.status==="Selesai"||s.status==="Terlambat");
  const done=past.filter(s=>s.status==="Selesai");
- const late=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.status==="Terlambat"});
- const week=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart===thisMon&&s.status!=="Ditangguhkan"});
+ const late=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&matchCat(eq)&&(!filters.tech||s.technician===filters.tech)&&s.status==="Terlambat"});
+ const week=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&matchCat(eq)&&(!filters.tech||s.technician===filters.tech)&&s.weekStart===thisMon&&s.status!=="Ditangguhkan"});
  const weekDone=week.filter(s=>s.status==="Selesai");
- const verify=DB.results.filter(r=>{const eq=eqById(r.equipmentId);return eq&&inRs(eq)&&r.verification==="Menunggu Verifikasi"});
- const openPortals=DB.portals.filter(p=>{const eq=eqById(p.equipmentId);return eq&&inRs(eq)&&p.status!=="Closed"});
- const closed=DB.portals.filter(p=>{const eq=eqById(p.equipmentId);return eq&&inRs(eq)&&p.status==="Closed"&&p.closedAt});
+ const verify=DB.results.filter(r=>{const eq=eqById(r.equipmentId);return eq&&inRs(eq)&&matchCat(eq)&&(!filters.tech||r.technician===filters.tech)&&r.verification==="Menunggu Verifikasi"});
+ const openPortals=DB.portals.filter(p=>{const eq=eqById(p.equipmentId);return eq&&inRs(eq)&&matchCat(eq)&&p.status!=="Closed"});
+ const closed=DB.portals.filter(p=>{const eq=eqById(p.equipmentId);return eq&&inRs(eq)&&matchCat(eq)&&p.status==="Closed"&&p.closedAt});
  const mttr=closed.length?closed.reduce((a,p)=>a+(new Date(p.closedAt)-new Date(p.openedAt))/36e5,0)/closed.length:0;
- const downtime=DB.portals.filter(p=>{const eq=eqById(p.equipmentId);return eq&&inRs(eq)}).reduce((a,p)=>a+(+p.downtime||0),0);
- const activeEq=DB.equipment.filter(e=>inRs(e)&&e.status!=="Non-aktif");
+ const downtime=DB.portals.filter(p=>{const eq=eqById(p.equipmentId);return eq&&inRs(eq)&&matchCat(eq)}).reduce((a,p)=>a+(+p.downtime||0),0);
+ const activeEq=DB.equipment.filter(e=>inRs(e)&&matchCat(e)&&e.status!=="Non-aktif");
  const mapped=activeEq.filter(e=>e.sopId);
  const compliance=past.length?done.length/past.length*100:100;
  const completion=past.length?done.length/past.length*100:100;
@@ -286,7 +301,7 @@ function kpi(){
 function trendBars(){
  const today=todayKey(),rows=[];
  for(let m=11;m>=0;m--){const d=new Date(today+"T00:00:00Z");d.setUTCMonth(d.getUTCMonth()-m);const ym=dkey(d).slice(0,7);
-  const ss=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart.slice(0,7)===ym&&(s.status==="Selesai"||s.status==="Terlambat")});
+  const ss=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&matchCat(eq)&&(!filters.tech||s.technician===filters.tech)&&s.weekStart.slice(0,7)===ym&&(s.status==="Selesai"||s.status==="Terlambat")});
   const dn=ss.filter(s=>s.status==="Selesai").length;
   rows.push({ym,label:d.toLocaleDateString("id-ID",{month:"short",timeZone:"UTC"}),pct:ss.length?Math.round(dn/ss.length*100):null,n:ss.length})}
  return rows}
@@ -294,9 +309,9 @@ function viewDashboard(){
  const k=kpi(),today=todayKey();
  const techs=[...new Set(DB.users.filter(u=>u.role==="Teknisi FMS").map(u=>u.name))];
  const load={};k.week.forEach(s=>{if(s.technician)load[s.technician]=(load[s.technician]||0)+s.duration});
- const topPortal={};DB.portals.forEach(p=>{const eq=eqById(p.equipmentId);if(eq&&inRs(eq))topPortal[eq.name]=(topPortal[eq.name]||0)+1});
+ const topPortal={};DB.portals.forEach(p=>{const eq=eqById(p.equipmentId);if(eq&&inRs(eq)&&matchCat(eq))topPortal[eq.name+" ("+eq.rs+")"]=(topPortal[eq.name+" ("+eq.rs+")"]||0)+1});
  const top=Object.entries(topPortal).sort((a,b)=>b[1]-a[1]).slice(0,10);
- const rsRows=RS.map(([code,name])=>{const ss=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&eq.rs===code&&(s.status==="Selesai"||s.status==="Terlambat")});
+ const rsRows=RS.map(([code,name])=>{const ss=schedFiltered().filter(s=>{const eq=eqById(s.equipmentId);return eq&&eq.rs===code&&(s.weekEnd<today||s.status==="Selesai"||s.status==="Terlambat")});
   const dn=ss.filter(s=>s.status==="Selesai").length;return{code,name,pct:ss.length?dn/ss.length*100:null,n:ss.length}});
  return `
  <div class="hero"><h3>Command center PM — ${rsFilter==="ALL"?"Semua RS MHG":esc((RS.find(r=>r[0]===rsFilter)||[])[1]||rsFilter)}</h3>
@@ -305,13 +320,14 @@ function viewDashboard(){
  <button class="btn ghost" data-act="go" data-view="form">Verifikasi form (${k.verify.length})</button>
  <button class="btn ghost" data-act="go" data-view="portal">Portal terbuka (${k.openPortals.length})</button></div></div>
  <div class="grid cats">${CATS.map(c=>{const ss=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&eq.category===c&&s.weekStart===k.thisMon});
-   return `<button class="card cat" data-act="catFilter" data-cat="${c}"><div class="muted small">PPM ${c}</div><div class="value">${ss.filter(s=>s.status==="Selesai").length}/${ss.length}</div><div class="muted small">selesai minggu ini · ketuk untuk filter</div></button>`}).join("")}</div>
+   return `<button class="card cat ${filters.cat===c?"active":""}" data-act="catFilter" data-cat="${c}"><div class="muted small">PPM ${c}</div><div class="value">${ss.filter(s=>s.status==="Selesai").length}/${ss.length}</div><div class="muted small">selesai minggu ini · ketuk untuk filter</div></button>`}).join("")}</div>
  <div class="toolbar">
   <select id="fCat"><option value="">Semua kategori</option>${CATS.map(c=>`<option ${filters.cat===c?"selected":""}>${c}</option>`).join("")}</select>
   <select id="fTech"><option value="">Semua teknisi</option>${techs.map(t=>`<option ${filters.tech===t?"selected":""}>${esc(t)}</option>`).join("")}</select>
   <select id="fPeriod"><option value="12bln" ${filters.period==="12bln"?"selected":""}>12 bulan terakhir</option><option value="bulan" ${filters.period==="bulan"?"selected":""}>Bulan ini</option><option value="tahun" ${filters.period==="tahun"?"selected":""}>Tahun ini</option></select>
   ${filters.cat?`<button class="btn ghost small" data-act="catFilter" data-cat="">Hapus filter ${esc(filters.cat)}</button>`:""}
  </div>
+ <p class="muted small" style="margin:0 0 10px">Cakupan KPI: ${rsFilter==="ALL"?"Semua RS (8)":rsFilter}${filters.cat?" · kategori "+esc(filters.cat):" · semua kategori"}${filters.tech?" · teknisi "+esc(filters.tech):""} · ${filters.period==="bulan"?"bulan ini":filters.period==="tahun"?"tahun ini":"12 bulan terakhir"} · kepatuhan dihitung dari PM yang minggu jadwalnya sudah lewat / selesai / terlambat (n=${k.past.length}), sama dengan Laporan &amp; Ekspor.</p>
  <div class="grid kpis">
   ${[["Kepatuhan PM",k.compliance.toFixed(1).replace(".",",")+"%",k.done.length+"/"+k.past.length+" selesai dalam minggu jadwal · target ≥"+DB.settings.target+"%"],
      ["Penyelesaian PM",k.completion.toFixed(1).replace(".",",")+"%","termasuk yang selesai terlambat · target 100%"],
@@ -341,26 +357,27 @@ function viewDashboard(){
 /* ===== Penugasan Mingguan ===== */
 function viewAssign(){
  const thisMon=mondayOf(todayKey());
- const rows=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart===thisMon}).sort((a,b)=>(a.plannedDate||"9999").localeCompare(b.plannedDate||"9999"));
+ let rows=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart===thisMon}).sort((a,b)=>(a.plannedDate||"9999").localeCompare(b.plannedDate||"9999"));
+ if(isTech())rows=rows.filter(s=>s.technician===roleName);
  const techs=DB.users.filter(u=>u.role==="Teknisi FMS");
- const notifs=DB.notifications.slice(0,8);
+ const notifs=DB.notifications.slice(0,20);
  return `<div class="toolbar"><strong>Minggu ${fmtDate(thisMon)} s.d. ${fmtDate(addDays(thisMon,6))}</strong><span class="muted small">Batas penetapan Kanit: ${esc(DB.settings.batas)} · selesai dalam minggu jadwal = tepat waktu</span><span class="sp"></span>
- <button class="btn ghost" data-act="autoAssign">Usulan sistem (keahlian+shift+beban)</button>
- <button class="btn gold" data-act="sendAssign">Tetapkan &amp; kirim notifikasi (simulasi)</button></div>
+ ${canManage()?`<button class="btn ghost" data-act="autoAssign">Usulan sistem (keahlian+shift+beban)</button>
+ <button class="btn gold" data-act="sendAssign">Tetapkan &amp; kirim notifikasi (simulasi)</button>`:'<span class="pill warn">Peran teknisi: hanya tugasmu di RS-mu, pembagian oleh Kanit</span>'}</div>
  <div class="tablewrap"><table><thead><tr><th>Peralatan</th><th>PM / SOP</th><th>Teknisi</th><th>Hari pengerjaan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
  ${rows.map(s=>{const eq=eqById(s.equipmentId),sop=sopById(eq.sopId);return `<tr>
   <td><strong>${esc(eq.name)}</strong><br><span class="muted small">${esc(eq.assetId)} · ${eq.rs} · ${esc(eq.location)}</span></td>
   <td>${esc(s.frequency)} · ${s.duration} mnt<br><span class="muted small mono">${esc(sop?sop.noSop:"-")}</span></td>
-  <td><select data-assign-tech="${s.id}" ${s.status==="Selesai"?"disabled":""}><option value="">— belum dibagi —</option>${techs.map(t=>`<option ${s.technician===t.name?"selected":""}>${esc(t.name)}</option>`).join("")}</select>
-  <div class="muted small">${esc(s.assignedBy||"")}</div></td>
-  <td><input type="date" data-assign-date="${s.id}" value="${esc(s.plannedDate)}" min="${thisMon}" max="${addDays(thisMon,6)}" ${s.status==="Selesai"?"disabled":""}></td>
-  <td>${statusPill(s.status)}</td>
+  <td><select data-assign-tech="${s.id}" ${s.status==="Selesai"||!canManage()?"disabled":""}><option value="">— belum dibagi —</option>${techs.filter(t=>t.rs===eq.rs).map(t=>`<option value="${esc(t.name)}" ${s.technician===t.name?"selected":""}>${esc(t.name)} · ${t.rs} · ${esc(t.skill)}</option>`).join("")}</select>
+  ${s.assignedBy?`<div class="muted small">Dibagi oleh: ${esc(s.assignedBy)}</div>`:""}</td>
+  <td><input type="date" data-assign-date="${s.id}" value="${esc(s.plannedDate)}" min="${thisMon}" max="${addDays(thisMon,6)}" ${s.status==="Selesai"||!canManage()?"disabled":""}></td>
+  <td>${statusPill(displayStatus(s))}</td>
   <td>${s.status!=="Selesai"&&s.status!=="Ditangguhkan"?`<button class="btn small" data-act="openForm" data-id="${s.id}">Isi form PM</button>`:""}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Tidak ada PM minggu ini untuk filter RS ini. Generate jadwal di menu Jadwal &amp; Kalender.</td></tr>'}
  </tbody></table></div>
  <div class="grid two" style="margin-top:14px">
   <div class="card"><h3>Pengingat &amp; eskalasi</h3><p class="muted small">Pengingat tengah minggu dan hari terakhir; eskalasi terlambat ${DB.settings.escKanit} hari ke Kanit, ${DB.settings.escKadep} hari ke Kadep. Kanal email kantor masih simulasi.</p>
   <button class="btn ghost" data-act="runReminders">Jalankan pengingat sekarang (simulasi)</button></div>
-  <div class="card"><h3>Log notifikasi (simulasi email)</h3>${notifs.map(n=>`<div style="padding:7px 0;border-bottom:1px solid var(--border)"><strong>${esc(n.kind)}</strong> → ${esc(n.user)}<br><span class="small">${esc(n.title)}</span><br><span class="muted small">${esc(n.status)} · ${fmtDate(n.at)}</span></div>`).join("")||'<p class="muted">Belum ada notifikasi.</p>'}</div>
+  <div class="card"><h3>Log notifikasi (simulasi email)</h3><p class="muted small">Menampilkan ${notifs.length} dari ${DB.notifications.length} notifikasi tercatat.</p>${notifs.map(n=>`<div style="padding:7px 0;border-bottom:1px solid var(--border)"><strong>${esc(n.kind)}</strong> → ${esc(n.user)}<br><span class="small">${esc(n.title)}</span><br><span class="muted small">${esc(n.status)} · ${fmtDate(n.at)}</span></div>`).join("")||'<p class="muted">Belum ada notifikasi.</p>'}</div>
  </div>`;
 }
 /* ===== Jadwal & Kalender ===== */
@@ -379,7 +396,7 @@ function viewSchedule(){
   <button class="btn" data-act="genSchedule">Generate jadwal 12 bulan (${rsFilter==="ALL"?"pilih RS dulu":rsFilter})</button>
   <button class="btn gold" data-act="approvePlan">Setujui jadwal tahunan</button></div>
  <div class="grid two">
-  <div class="card"><h3>Rencana tahunan</h3>${plans.map(p=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span>${p.rs} · ${p.year}</span>${statusPill(p.status)}</div>`).join("")||'<p class="muted">Belum ada rencana.</p>'}
+  <div class="card"><h3>Rencana tahunan ${rsFilter==="ALL"?"(semua RS)":"("+rsFilter+")"}</h3>${(rsFilter==="ALL"?RS.map(r=>r[0]):[rsFilter]).map(code=>{const ps=plans.filter(p=>p.rs===code);return ps.length?ps.map(p=>`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span>${p.rs} · ${p.year}${p.approvedBy?" · disetujui "+esc(p.approvedBy):""}</span>${statusPill(p.status)}</div>`).join(""):`<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border)"><span>${code} · ${year}</span><span class="pill warn">Belum ada rencana</span></div>`}).join("")}
   <p class="muted small">Jadwal tahunan berstatus draf sampai disetujui Kadiv/Kadep, setelah itu terkunci. Jadwal ulang per pekerjaan wajib beralasan dan minggu asli tetap tercatat.</p></div>
   <div class="card"><h3>Beban PM per minggu (${year})</h3>${Object.entries(loadByWeek).sort().slice(-14).map(([w,m])=>`<div style="display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center"><span class="small">${fmtDate(w)}</span><div class="bar"><i style="width:${Math.round(m/maxLoad*100)}%"></i></div><span class="small">${(m/60).toFixed(1).replace(".",",")} jam</span></div>`).join("")||'<p class="muted">Belum ada jadwal tahun ini.</p>'}</div>
  </div>
@@ -390,7 +407,7 @@ function viewSchedule(){
  <div class="tablewrap"><table><thead><tr><th>Minggu jadwal</th><th>Peralatan</th><th>Frekuensi</th><th>Teknisi / hari</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
  ${rows.map(s=>{const eq=eqById(s.equipmentId);return `<tr><td>${fmtDate(s.weekStart)}<br><span class="muted small">s.d. ${fmtDate(s.weekEnd)}${s.originalWeekStart!==s.weekStart?"<br>asli: "+fmtDate(s.originalWeekStart):""}</span></td>
   <td><strong>${esc(eq.name)}</strong><br><span class="muted small">${esc(eq.assetId)} · ${eq.rs} · ${eq.category}</span></td><td>${esc(s.frequency)}<br><span class="muted small">${s.duration} menit</span></td>
-  <td>${esc(s.technician||"—")}<br><span class="muted small">${s.plannedDate?fmtDate(s.plannedDate):"belum ditetapkan"}</span></td><td>${statusPill(s.status)}${s.reason?`<div class="muted small">${esc(s.reason)}</div>`:""}</td>
+  <td>${esc(s.technician||"—")}<br><span class="muted small">${s.plannedDate?fmtDate(s.plannedDate):"belum ditetapkan"}</span></td><td>${statusPill(displayStatus(s))}${s.reason?`<div class="muted small">${esc(s.reason)}</div>`:""}</td>
   <td>${s.status==="Terjadwal"||s.status==="Terlambat"?`<button class="btn ghost small" data-act="reschedule" data-id="${s.id}">Jadwal ulang</button> <button class="btn small" data-act="openForm" data-id="${s.id}">Form PM</button>`:""}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Tidak ada jadwal pada bulan ini.</td></tr>'}
  </tbody></table></div>`;
 }
@@ -430,7 +447,7 @@ function viewSop(){
 /* ===== Form PM & Verifikasi ===== */
 function viewForm(){
  const thisMon=mondayOf(todayKey());
- const open=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&(s.status==="Terjadwal"||s.status==="Terlambat")}).sort((a,b)=>a.weekStart.localeCompare(b.weekStart));
+ const open=DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&(s.status==="Terjadwal"||s.status==="Terlambat")&&(!isTech()||s.technician===roleName)}).sort((a,b)=>a.weekStart.localeCompare(b.weekStart));
  const results=[...DB.results].filter(r=>{const eq=eqById(r.equipmentId);return eq&&inRs(eq)}).sort((a,b)=>b.finishedAt.localeCompare(a.finishedAt)).slice(0,30);
  return `<div class="card" style="margin-bottom:14px"><h3>Form PM yang bisa diisi</h3>
  <div class="tablewrap"><table><thead><tr><th>Minggu</th><th>Peralatan</th><th>Form</th><th>Teknisi</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
@@ -446,7 +463,7 @@ function viewForm(){
   <td>${abn.length?`<span class="pill bad">${abn.length} abnormal</span><div class="muted small">${abn.map(a=>esc(a.code)).join(", ")}</div>`:'<span class="pill good">Normal</span>'}</td>
   <td>${statusPill(r.verification)}${r.verifier?`<div class="muted small">oleh ${esc(r.verifier)}</div>`:""}</td>
   <td style="white-space:nowrap"><button class="btn ghost small" data-act="resultDetail" data-id="${r.id}">Detail</button>
-  ${r.verification==="Menunggu Verifikasi"?`<button class="btn small" data-act="verifyOk" data-id="${r.id}">Setujui</button> <button class="btn ghost small" data-act="verifyReturn" data-id="${r.id}">Kembalikan</button>`:""}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Belum ada hasil PM.</td></tr>'}
+  ${r.verification==="Menunggu Verifikasi"&&canManage()?`<button class="btn small" data-act="verifyOk" data-id="${r.id}">Setujui</button> <button class="btn ghost small" data-act="verifyReturn" data-id="${r.id}">Kembalikan</button>`:""}</td></tr>`}).join("")||'<tr><td colspan="6" class="muted">Belum ada hasil PM.</td></tr>'}
  </tbody></table></div></div>`;
 }
 /* ===== Portal Korektif ===== */
@@ -485,7 +502,7 @@ function viewHistory(){
   ...results.map(r=>({at:r.finishedAt,kind:"PM "+r.noForm,title:"PM selesai oleh "+r.technician,detail:r.answers.filter(a=>a.abnormal).length?r.answers.filter(a=>a.abnormal).length+" item abnormal → portal korektif":"Semua item normal",status:r.verification})),
   ...portals.map(p=>({at:p.openedAt,kind:"Portal "+p.number,title:p.title,detail:p.desc,status:p.status}))
  ].sort((a,b)=>b.at.localeCompare(a.at));
- return `<div class="toolbar"><select id="histEq" style="flex:1;min-width:240px">${eqs.map(e=>`<option value="${e.id}" ${e.id===eq.id?"selected":""}>${esc(e.name)} (${esc(e.assetId)})</option>`).join("")}</select>
+ return `<div class="toolbar"><select id="histEq" style="flex:1;min-width:240px">${RS.map(([code])=>{const list=eqs.filter(e=>e.rs===code);return list.length?`<optgroup label="${code}">${list.map(e=>`<option value="${e.id}" ${e.id===eq.id?"selected":""}>${esc(e.name)} — ${e.rs} (${esc(e.assetId)})</option>`).join("")}</optgroup>`:""}).join("")}</select>
  <button class="btn ghost" data-act="histCsv">Unduh kartu riwayat CSV</button>
  <button class="btn ghost" data-act="printPage">Cetak kartu riwayat (A4)</button></div>
  <div class="hero"><h3>${esc(eq.name)}</h3><p><span class="mono">${esc(eq.assetId)}</span> · ${eq.rs} · ${esc(eq.location)} · ${esc(eq.brand)} ${esc(eq.model)} · SN ${esc(eq.serial)} · status ${esc(eq.status)} · risiko ${esc(eq.risk)}</p></div>
@@ -503,9 +520,10 @@ function viewReport(){
  const k=kpi(),today=todayKey();
  return `<div class="grid two">
  <div class="card"><h3>Laporan bulanan ${rsFilter==="ALL"?"semua RS":rsFilter} — ${today.slice(0,7)}</h3>
-  <p class="muted small">Kepatuhan PM ${k.compliance.toFixed(1).replace(".",",")}% (${k.done.length}/${k.past.length}) · terlambat ${k.late.length} · portal terbuka ${k.openPortals.length} · cakupan inventaris ${k.mapped.length}/${k.activeEq.length}. Untuk bahan MONEV dan telusur akreditasi (data CONTOH).</p>
+  <p class="muted small">Kepatuhan PM ${k.compliance.toFixed(1).replace(".",",")}% (${k.done.length}/${k.past.length}) · terlambat ${k.late.length} · portal terbuka ${k.openPortals.length} · cakupan inventaris ${k.mapped.length}/${k.activeEq.length}. Angka sama dengan Dashboard KPI untuk filter yang sama (${rsFilter==="ALL"?"Semua RS":rsFilter}${filters.cat?", kategori "+esc(filters.cat):""}, ${filters.period==="bulan"?"bulan ini":filters.period==="tahun"?"tahun ini":"12 bulan terakhir"}; penyebut = PM minggu jadwal sudah lewat/selesai/terlambat). File CSV/Excel/PDF memuat baris jadwal sesuai filter, termasuk yang masih terjadwal ke depan. Untuk bahan MONEV dan telusur akreditasi (data CONTOH).</p>
   <div class="toolbar" style="margin:0"><button class="btn" data-act="dlCsv">Unduh CSV jadwal &amp; hasil</button>
-  <button class="btn ghost" data-act="dlExcel">Unduh Excel (.xls)</button>
+  <button class="btn ghost" data-act="dlExcel">Unduh Excel (.xlsx)</button>
+  <button class="btn ghost" data-act="dlPdf">Unduh PDF laporan</button>
   <button class="btn ghost" data-act="printPage">Cetak laporan A4</button></div></div>
  <div class="card"><h3>Backup &amp; pindah data</h3>
   <p class="muted small">Karena versi statis menyimpan data di browser ini, ekspor backup JSON secara berkala dan impor di perangkat lain untuk memindahkan data. Ekspor JSON terstruktur siap dibaca AI (tanggal ISO 8601, angka + satuan terpisah di item form).</p>
@@ -517,9 +535,10 @@ function viewReport(){
   <li><span class="mono">weekStart/weekEnd</span> minggu jadwal Senin–Minggu · <span class="mono">originalWeekStart</span> minggu asli untuk kepatuhan</li>
   <li><span class="mono">answers[].abnormal</span> item No / di luar batas normal → portal korektif</li>
   <li><span class="mono">portals[].number</span> nomor portal (simulasi Portal) · <span class="mono">downtime</span> jam tidak beroperasi</li></ul></div>
- <div class="card"><h3>Rekap per RS</h3><div class="tablewrap"><table><thead><tr><th>RS</th><th>Peralatan</th><th>PM selesai</th><th>Terlambat</th><th>Portal terbuka</th></tr></thead><tbody>
- ${RS.map(([code])=>{const eqs=DB.equipment.filter(e=>e.rs===code);const ss=DB.schedules.filter(s=>eqs.find(e=>e.id===s.equipmentId));
-   return `<tr><td><strong>${code}</strong></td><td>${eqs.length}</td><td>${ss.filter(s=>s.status==="Selesai").length}</td><td>${ss.filter(s=>s.status==="Terlambat").length}</td>
+ <div class="card"><h3>Rekap per RS</h3><div class="tablewrap"><table><thead><tr><th>RS</th><th>Peralatan</th><th>PM selesai / penyebut kepatuhan</th><th>Kepatuhan</th><th>Terlambat</th><th>Portal terbuka</th></tr></thead><tbody>
+ ${RS.map(([code])=>{const eqs=DB.equipment.filter(e=>e.rs===code);const ss=schedFiltered().filter(s=>{const eq=eqById(s.equipmentId);return eq&&eq.rs===code&&(s.weekEnd<today||s.status==="Selesai"||s.status==="Terlambat")});
+   const dn=ss.filter(s=>s.status==="Selesai").length;
+   return `<tr><td><strong>${code}</strong></td><td>${eqs.length}</td><td>${dn}/${ss.length}</td><td>${ss.length?(dn/ss.length*100).toFixed(1).replace(".",",")+"%":"—"}</td><td>${ss.filter(s=>s.status==="Terlambat").length}</td>
    <td>${DB.portals.filter(p=>p.status!=="Closed"&&eqs.find(e=>e.id===p.equipmentId)).length}</td></tr>`}).join("")}
  </tbody></table></div></div></div>`;
 }
@@ -563,7 +582,9 @@ function render(){
  const navHtml=MENUS.map(m=>`<button data-act="go" data-view="${m[0]}" class="${view===m[0]?"active":""}"><span class="ic">${m[1]}</span>${m[2]}</button>`).join("");
  $("#sideNav").innerHTML=navHtml;
  $("#bottomNav").innerHTML=MENUS.map(m=>`<button data-act="go" data-view="${m[0]}" class="${view===m[0]?"active":""}"><span class="ic">${m[1]}</span>${m[2].split(" ")[0]}</button>`).join("");
+ if(isTech())rsFilter=currentUser().rs;
  $("#rsFilter").innerHTML=`<option value="ALL" ${rsFilter==="ALL"?"selected":""}>Semua RS (8)</option>`+RS.map(r=>`<option value="${r[0]}" ${rsFilter===r[0]?"selected":""}>${r[0]}</option>`).join("");
+ $("#rsFilter").disabled=isTech();$("#rsFilter").title=isTech()?"Peran teknisi terkunci ke RS sendiri":"";
  $("#roleSel").innerHTML=DB.users.map(u=>`<option ${roleName===u.name?"selected":""}>${esc(u.name)}</option>`).join("");
  const v=VIEWS[view];$("#viewTitle").textContent=v[0];$("#viewSub").textContent=v[1]+" · peran: "+roleName;
  $("#app").innerHTML=v[2]();
@@ -580,8 +601,14 @@ function bindView(){
  on("#histEq","change",e=>{filters.histEq=e.target.value;render()});
  on("#eqImport","change",importEquipmentCsv);
  on("#importJson","change",importBackup);
- $$("[data-assign-tech]").forEach(sel=>sel.addEventListener("change",()=>{const s=DB.schedules.find(x=>x.id===sel.dataset.assignTech);if(s){s.technician=sel.value;s.assignedBy=roleName;save();toast("Teknisi ditetapkan: "+(sel.value||"belum dibagi"))}}));
- $$("[data-assign-date]").forEach(inp=>inp.addEventListener("change",()=>{const s=DB.schedules.find(x=>x.id===inp.dataset.assignDate);if(s){s.plannedDate=inp.value;save();toast("Hari pengerjaan: "+fmtDate(inp.value))}}));
+ $$("[data-assign-tech]").forEach(sel=>sel.addEventListener("change",()=>{const s=DB.schedules.find(x=>x.id===sel.dataset.assignTech);if(!s)return;
+   if(!canManage()){toast("Hanya Kanit/Kadep yang membagi penugasan.");render();return}
+   const eq=eqById(s.equipmentId),u=DB.users.find(x=>x.name===sel.value);
+   if(sel.value&&u&&eq&&u.rs!==eq.rs){toast("Ditolak: teknisi "+u.rs+" tidak bisa ditugaskan ke peralatan "+eq.rs+" (lintas RS).");render();return}
+   s.technician=sel.value;s.assignedBy=sel.value?roleName:"";save();render();toast(sel.value?"Teknisi ditetapkan: "+sel.value+(s.plannedDate?"":" — lengkapi hari pengerjaan agar berstatus Terjadwal"):"Penugasan dikosongkan (Belum dibagi)")}));
+ $$("[data-assign-date]").forEach(inp=>inp.addEventListener("change",()=>{const s=DB.schedules.find(x=>x.id===inp.dataset.assignDate);if(!s)return;
+   if(!canManage()){toast("Hanya Kanit/Kadep yang menetapkan hari pengerjaan.");render();return}
+   s.plannedDate=inp.value;save();render();toast(inp.value?"Hari pengerjaan: "+fmtDate(inp.value):"Hari dikosongkan — status Belum dibagi")}));
 }
 /* ===== Modal & form generik ===== */
 function openModal(html){$("#modalBox").innerHTML=html;$("#modalBack").classList.add("open")}
@@ -600,6 +627,71 @@ function openFormModal(title,sub,fields,values,onSubmit){
 function download(name,content,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type:type||"text/plain;charset=utf-8"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function csvCell(v){let s=String(v??"");if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
 function toCsv(rows){return "\ufeff"+rows.map(r=>r.map(csvCell).join(";")).join("\r\n")}
+
+/* ===== QR code asli (byte mode, EC level M, versi 1-6) ===== */
+function qrSvg(text){
+ const bytes=[...new TextEncoder().encode(text)];
+ const T=[[26,10,1],[44,16,1],[70,26,1],[100,18,2],[134,24,2],[172,16,4]];
+ let ver=6;for(let i=0;i<6;i++){if(bytes.length+2<=T[i][0]-T[i][1]*T[i][2]){ver=i+1;break}}
+ const [total,ecLen,nBlocks]=T[ver-1],dataCap=total-ecLen*nBlocks;
+ const bits=[];const push=(v,n)=>{for(let i=n-1;i>=0;i--)bits.push((v>>i)&1)};
+ push(4,4);push(bytes.length,8);bytes.forEach(b=>push(b,8));
+ push(0,Math.min(4,dataCap*8-bits.length));
+ while(bits.length%8)bits.push(0);
+ const data=[];for(let i=0;i<bits.length;i+=8)data.push(parseInt(bits.slice(i,i+8).join(""),2));
+ for(let i=0;data.length<dataCap;i++)data.push(i%2?0x11:0xec);
+ const EXP=new Array(512),LOG=new Array(256);let x=1;
+ for(let i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&256)x^=0x11d}
+ for(let i=255;i<512;i++)EXP[i]=EXP[i-255];
+ const mul=(a,b)=>a&&b?EXP[LOG[a]+LOG[b]]:0;
+ let gen=[1];for(let i=0;i<ecLen;i++){const g2=new Array(gen.length+1).fill(0);
+  gen.forEach((c,j)=>{g2[j]^=mul(c,1);g2[j+1]^=mul(c,EXP[i])});gen=g2}
+ const perBlock=dataCap/nBlocks,blocks=[];
+ for(let b=0;b<nBlocks;b++){const blk=data.slice(b*perBlock,(b+1)*perBlock);
+  const res=[...blk,...new Array(ecLen).fill(0)];
+  for(let i=0;i<blk.length;i++){const coef=res[i];if(coef)gen.forEach((c,j)=>{res[i+j]^=mul(c,coef)})}
+  blocks.push({data:blk,ecc:res.slice(blk.length)})}
+ const codewords=[];
+ for(let i=0;i<perBlock;i++)blocks.forEach(b=>codewords.push(b.data[i]));
+ for(let i=0;i<ecLen;i++)blocks.forEach(b=>codewords.push(b.ecc[i]));
+ const dbits=[];codewords.forEach(c=>push2(c));function push2(c){for(let i=7;i>=0;i--)dbits.push((c>>i)&1)}
+ for(let i=0;i<(ver===1?0:7);i++)dbits.push(0);
+ const size=17+4*ver,mod=Array.from({length:size},()=>new Array(size).fill(0)),
+       fn=Array.from({length:size},()=>new Array(size).fill(false));
+ const set=(r,c,v)=>{if(r>=0&&r<size&&c>=0&&c<size){mod[r][c]=v;fn[r][c]=true}};
+ const finder=(r0,c0)=>{for(let r=-1;r<8;r++)for(let c=-1;c<8;c++){
+   const v=(r>=0&&r<7&&(c===0||c===6))||(c>=0&&c<7&&(r===0||r===6))||(r>=2&&r<=4&&c>=2&&c<=4)?1:0;
+   set(r0+r,c0+c,v)}};
+ finder(0,0);finder(0,size-7);finder(size-7,0);
+ for(let i=8;i<size-8;i++){set(6,i,i%2?0:1);set(i,6,i%2?0:1)}
+ const align=[[],[6,18],[6,22],[6,26],[6,30],[6,34]][ver-1];
+ align.forEach(r=>align.forEach(c=>{
+   if((r<9&&c<9)||(r<9&&c>size-10)||(r>size-10&&c<9))return;
+   for(let dr=-2;dr<=2;dr++)for(let dc=-2;dc<=2;dc++)
+     set(r+dr,c+dc,Math.max(Math.abs(dr),Math.abs(dc))!==1?1:0)}));
+ for(let i=0;i<9;i++){set(8,i,0);set(i,8,0)}
+ for(let i=0;i<8;i++){set(8,size-1-i,0);set(size-1-i,8,0)}
+ set(size-8,8,1);
+ let bit=0,up=true;
+ for(let col=size-1;col>0;col-=2){if(col===6)col--;
+  for(let n=0;n<size;n++){const r=up?size-1-n:n;
+   for(const c of[col,col-1]){if(!fn[r][c]){let v=bit<dbits.length?dbits[bit++]:0;
+    if((r+c)%2===0)v^=1;mod[r][c]=v}}}
+  up=!up}
+ let fmt=(0<<3)|0,rem=fmt;
+ for(let i=0;i<10;i++)rem=(rem<<1)^(((rem>>9)&1)?0x537:0);
+ const fmtBits=((fmt<<10)|rem)^0x5412;
+ const fb=i=>(fmtBits>>i)&1;
+ for(let i=0;i<6;i++)set(8,i,fb(14-i));
+ set(8,7,fb(8));set(8,8,fb(7));set(7,8,fb(6));
+ for(let i=0;i<6;i++)set(5-i,8,fb(5-i));
+ for(let i=0;i<7;i++)set(size-1-i,8,fb(14-i));
+ for(let i=0;i<8;i++)set(8,size-8+i,fb(7-i));
+ set(size-8,8,1);
+ let d="";mod.forEach((row,r)=>row.forEach((v,c)=>{if(v)d+="M"+c+" "+r+"h1v1h-1z"}));
+ return `<svg viewBox="-4 -4 ${size+8} ${size+8}" role="img" aria-label="QR ${esc(text)}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="${size+8}" height="${size+8}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+
 /* ===== Aksi peralatan & SOP ===== */
 const eqFields=[{name:"assetId",label:"ID aset *",required:1},{name:"name",label:"Nama peralatan *",required:1},
  {name:"rs",label:"Rumah sakit",type:"select",options:RS.map(r=>r[0])},{name:"category",label:"Kategori",type:"select",options:CATS},
@@ -753,10 +845,66 @@ function importBackup(e){const file=e.target.files[0];if(!file)return;
  file.text().then(txt=>{try{const data=JSON.parse(txt);
    if(!data.equipment||!data.sops)throw new Error("format");
    DB=data;save();render();toast("Backup JSON berhasil diimpor.")}catch(err){toast("File backup tidak valid.")}})}
+
+/* ===== Excel .xlsx asli (ZIP store + SpreadsheetML) & PDF langsung ===== */
+function crc32(buf){let table=crc32.t;if(!table){table=crc32.t=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;table[n]=c>>>0}}
+ let crc=0xffffffff;for(const b of buf)crc=table[(crc^b)&255]^(crc>>>8);return (crc^0xffffffff)>>>0}
+function zipStore(files){
+ const enc=new TextEncoder(),chunks=[],central=[];let offset=0;
+ const u16=v=>[v&255,(v>>8)&255],u32=v=>[v&255,(v>>8)&255,(v>>16)&255,(v>>24)&255];
+ files.forEach(([name,content])=>{const data=enc.encode(content),crc=crc32(data),nb=enc.encode(name);
+  const head=new Uint8Array([0x50,0x4b,3,4,...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0)]);
+  chunks.push(head,nb,data);
+  central.push(new Uint8Array([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(data.length),...u32(data.length),...u16(nb.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(offset)]),nb);
+  offset+=head.length+nb.length+data.length});
+ const cdSize=central.reduce((a,c)=>a+c.length,0);
+ const end=new Uint8Array([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cdSize),...u32(offset),...u16(0)]);
+ return new Blob([...chunks,...central,end],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})}
+function xlsxBlob(rows,title){
+ const colName=i=>{let s="";i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=(i-m-1)/26}return s};
+ const sheetRows=[[title],[],...rows].map((r,ri)=>`<row r="${ri+1}">`+r.map((c,ci)=>{
+   const num=typeof c==="number"||(/^-?\d+([.,]\d+)?$/.test(String(c))&&ri>2&&ci>0);
+   return num?`<c r="${colName(ci)}${ri+1}"><v>${String(c).replace(",",".")}</v></c>`
+             :`<c r="${colName(ci)}${ri+1}" t="inlineStr"><is><t xml:space="preserve">${esc(c)}</t></is></c>`}).join("")+"</row>").join("");
+ const widths=rows[0].map((h,i)=>`<col min="${i+1}" max="${i+1}" width="${Math.min(38,Math.max(12,String(h).length+4))}" customWidth="1"/>`).join("");
+ return zipStore([
+  ["[Content_Types].xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`],
+  ["_rels/.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+  ["xl/workbook.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Laporan PM" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+  ["xl/_rels/workbook.xml.rels",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`],
+  ["xl/worksheets/sheet1.xml",`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths}</cols><sheetData>${sheetRows}</sheetData></worksheet>`]])}
+function downloadBlob(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+function pdfBlob(lines){
+ const escPdf=s=>String(s).replace(/[^\x20-\x7e]/g,"?").replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
+ const perPage=42,pages=[];
+ for(let i=0;i<lines.length;i+=perPage)pages.push(lines.slice(i,i+perPage));
+ if(!pages.length)pages.push([]);
+ const objs=[];const add=o=>{objs.push(o);return objs.length};
+ const fontId=add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+ const pageIds=[];
+ pages.forEach((pg,pi)=>{
+  const content="BT /F1 13 Tf 36 555 Td ("+escPdf(pg[0]||"")+") Tj ET\n"+
+   pg.slice(1).map((l,i)=>"BT /F1 8.5 Tf 36 "+(532-i*12)+" Td ("+escPdf(l)+") Tj ET").join("\n")+
+   "\nBT /F1 8 Tf 36 24 Td (Sistem PM FMS MHG - DATA CONTOH - (c) 2026 Selamet Efendi MHKN - halaman "+(pi+1)+"/"+pages.length+") Tj ET";
+  const cid=add("<< /Length "+content.length+" >>\nstream\n"+content+"\nendstream");
+  pageIds.push(add("<< /Type /Page /Parent PAGES /MediaBox [0 0 842 595] /Contents "+cid+" 0 R /Resources << /Font << /F1 "+fontId+" 0 R >> >> >>"))});
+ const pagesId=add("<< /Type /Pages /Kids ["+pageIds.map(id=>id+" 0 R").join(" ")+"] /Count "+pageIds.length+" >>");
+ pageIds.forEach(id=>{objs[id-1]=objs[id-1].replace("PAGES",pagesId+" 0 R")});
+ const catalogId=add("<< /Type /Catalog /Pages "+pagesId+" 0 R >>");
+ let out="%PDF-1.4\n";const offsets=[];
+ objs.forEach((o,i)=>{offsets.push(out.length);out+=(i+1)+" 0 obj\n"+o+"\nendobj\n"});
+ const xref=out.length;
+ out+="xref\n0 "+(objs.length+1)+"\n0000000000 65535 f \n"+
+  offsets.map(o=>String(o).padStart(10,"0")+" 00000 n ").join("\n")+
+  "\ntrailer\n<< /Size "+(objs.length+1)+" /Root "+catalogId+" 0 R >>\nstartxref\n"+xref+"\n%%EOF";
+ return new Blob([out],{type:"application/pdf"})}
+
 /* ===== Aksi global ===== */
 document.addEventListener("click",e=>{
  const btn=e.target.closest("[data-act]");if(!btn)return;
  const act=btn.dataset.act,id=btn.dataset.id;
+ const MANAGE_ONLY=["eqAdd","eqEdit","eqDel","sopAdd","sopEdit","sopDel","autoAssign","sendAssign","runReminders","genSchedule","approvePlan","addBlackout","reschedule","verifyOk","verifyReturn","portalStatus","saveSettings","resetData"];
+ if(MANAGE_ONLY.includes(act)&&!canManage()){toast("Peran "+(currentUser()?currentUser().role:"")+" tidak berhak: aksi ini khusus Kanit/Kadep/FMS Corporate.");return}
  if(act==="go"){view=btn.dataset.view;render();window.scrollTo({top:0})}
  else if(act==="catFilter"){filters.cat=btn.dataset.cat;view="dashboard";render()}
  else if(act==="closeModal")closeModal();
@@ -767,8 +915,9 @@ document.addEventListener("click",e=>{
  else if(act==="eqHistory"){filters.histEq=id;view="history";render()}
  else if(act==="eqLabel"){const eq=eqById(id);
   openModal(`<h3>Label QR peralatan</h3><div style="border:2px dashed var(--gold);border-radius:14px;padding:18px;text-align:center;margin-top:12px">
-   <div class="mono" style="font-size:22px;font-weight:800">${esc(eq.assetId)}</div><div><strong>${esc(eq.name)}</strong></div>
-   <div class="muted small">${eq.rs} · ${esc(eq.location)}<br>Scan QR / ketik kode aset di pencarian untuk membuka form PM minggu ini, Buat Portal, dan riwayat.</div></div>
+   <div class="qrbox">${qrSvg(eq.assetId)}</div>
+   <div class="mono" style="font-size:20px;font-weight:800">${esc(eq.assetId)}</div><div><strong>${esc(eq.name)}</strong></div>
+   <div class="muted small">${eq.rs} · ${esc(eq.location)}<br>Scan QR (isi: kode aset) / ketik kode aset di pencarian untuk membuka form PM minggu ini, Buat Portal, dan riwayat.</div></div>
    <div class="actions"><button class="btn ghost" data-act="closeModal">Tutup</button><button class="btn gold" data-act="printPage">Cetak label</button></div>`)}
  else if(act==="eqTemplate")download("template-import-peralatan.csv",toCsv([["assetId","name","rs","category","location","noSop"],["CONTOH-MHKN-AHU-099","AHU Contoh Baru","MHKN","HVAC","Gedung Utama Lt 2","SPO/MHG/FGA/101"]]),"text/csv;charset=utf-8");
  else if(act==="sopAdd")sopModal(null);
@@ -778,17 +927,19 @@ document.addEventListener("click",e=>{
  else if(act==="autoAssign"){const thisMon=mondayOf(todayKey());const load={};let n=0;
   DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart===thisMon&&s.status==="Terjadwal"}).forEach(s=>{
    const eq=eqById(s.equipmentId),sop=sopById(eq.sopId);
-   const cands=DB.users.filter(u=>u.role==="Teknisi FMS"&&u.skill===(sop?sop.skill:"")&&(u.rs===eq.rs||eq.rs==="MHKN"));
-   const pool=cands.length?cands:DB.users.filter(u=>u.role==="Teknisi FMS");
-   pool.sort((a,b)=>(load[a.name]||0)-(load[b.name]||0));
+   const pool=DB.users.filter(u=>u.role==="Teknisi FMS"&&u.rs===eq.rs);
+   pool.sort((a,b)=>((b.skill===(sop?sop.skill:""))-(a.skill===(sop?sop.skill:"")))||(load[a.name]||0)-(load[b.name]||0));
    if(pool[0]){s.technician=pool[0].name;load[pool[0].name]=(load[pool[0].name]||0)+s.duration;
     if(!s.plannedDate)s.plannedDate=addDays(thisMon,n%6);s.assignedBy="Usulan sistem";n++}});
   audit("Usulan pembagian otomatis","Penugasan Mingguan",n+" pekerjaan diusulkan");save();render();toast("Usulan sistem diterapkan ke "+n+" pekerjaan. Periksa lalu tetapkan.")}
- else if(act==="sendAssign"){const thisMon=mondayOf(todayKey());let n=0;
-  DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart===thisMon&&s.technician&&s.status==="Terjadwal"}).forEach(s=>{
-   const eq=eqById(s.equipmentId);s.assignedBy=roleName;n++;
-   notifySim(s.technician,"Penugasan PM","PM "+eq.name+" · hari "+fmtDate(s.plannedDate||thisMon)+" · batas akhir "+fmtDate(addDays(thisMon,6)))});
-  audit("Tetapkan penugasan mingguan","Penugasan Mingguan",n+" penugasan, notifikasi simulasi email");save();render();toast(n+" penugasan ditetapkan, notifikasi terkirim (simulasi email).")}
+ else if(act==="sendAssign"){const thisMon=mondayOf(todayKey());let n=0,incomplete=0;
+  DB.schedules.filter(s=>{const eq=eqById(s.equipmentId);return eq&&inRs(eq)&&s.weekStart===thisMon&&s.status==="Terjadwal"}).forEach(s=>{
+   const eq=eqById(s.equipmentId),u=DB.users.find(x=>x.name===s.technician);
+   if(!s.technician||!s.plannedDate||!u||u.rs!==eq.rs){incomplete++;return}
+   s.assignedBy=roleName;n++;
+   notifySim(s.technician,"Penugasan PM","PM "+eq.name+" · hari "+fmtDate(s.plannedDate)+" · batas akhir "+fmtDate(addDays(thisMon,6)))});
+  audit("Tetapkan penugasan mingguan","Penugasan Mingguan",n+" penugasan lengkap, "+incomplete+" belum lengkap (teknisi/hari/RS), notifikasi simulasi email");
+  save();render();toast(n+" penugasan ditetapkan & "+n+" notifikasi tercatat (simulasi email)"+(incomplete?". "+incomplete+" belum lengkap (teknisi/hari) belum ditetapkan.":"."))}
  else if(act==="runReminders"){const k=kpi();let n=0;
   k.week.filter(s=>s.status==="Terjadwal").forEach(s=>{const eq=eqById(s.equipmentId);notifySim(s.technician||"Selamet Efendi","Pengingat PM","PM "+eq.name+" belum dikerjakan, batas akhir minggu ini");n++});
   k.late.forEach(s=>{const eq=eqById(s.equipmentId);notifySim("Selamet Efendi","Eskalasi Terlambat","PM "+eq.name+" terlambat melewati minggu jadwal");n++});
@@ -851,10 +1002,15 @@ document.addEventListener("click",e=>{
   DB.portals.filter(p=>p.equipmentId===eq.id).forEach(p=>rows.push([p.openedAt.slice(0,10),"Portal "+p.number,p.title,p.desc,p.status]));
   download("kartu-riwayat-"+eq.assetId+".csv",toCsv(rows),"text/csv;charset=utf-8");toast("Kartu riwayat CSV diunduh.")}
  else if(act==="dlCsv"){download("laporan-pm-"+(rsFilter)+"-"+todayKey().slice(0,7)+".csv",toCsv(reportRows()),"text/csv;charset=utf-8");toast("Laporan CSV diunduh.")}
- else if(act==="dlExcel"){const rows=reportRows();
-  const html="<html><head><meta charset='utf-8'></head><body><h2>Laporan PM FMS MHG — "+esc(rsFilter)+" "+todayKey().slice(0,7)+" (DATA CONTOH)</h2><table border='1'>"+
-   rows.map((r,i)=>"<tr>"+r.map(c=>i===0?"<th>"+esc(c)+"</th>":"<td>"+esc(c)+"</td>").join("")+"</tr>").join("")+"</table><p>© 2026 Selamet Efendi MHKN</p></body></html>";
-  download("laporan-pm-"+rsFilter+"-"+todayKey().slice(0,7)+".xls",html,"application/vnd.ms-excel");toast("Laporan Excel diunduh.")}
+ else if(act==="dlExcel"){downloadBlob("laporan-pm-"+rsFilter+"-"+todayKey().slice(0,7)+".xlsx",
+   xlsxBlob(reportRows(),"Laporan PM FMS MHG — "+(rsFilter==="ALL"?"Semua RS":rsFilter)+" "+todayKey().slice(0,7)+" (DATA CONTOH) · © 2026 Selamet Efendi MHKN"));
+  toast("Laporan Excel .xlsx diunduh.")}
+ else if(act==="dlPdf"){const k=kpi(),rows=reportRows();
+  const lines=["Laporan PM FMS MHG - "+(rsFilter==="ALL"?"Semua RS":rsFilter)+" "+todayKey().slice(0,7)+" (DATA CONTOH)",
+   "Kepatuhan PM "+k.compliance.toFixed(1).replace(".",",")+"% ("+k.done.length+"/"+k.past.length+") | terlambat "+k.late.length+" | portal terbuka "+k.openPortals.length+" | cakupan inventaris "+k.mapped.length+"/"+k.activeEq.length,
+   "Cakupan: "+(filters.cat?"kategori "+filters.cat+", ":"semua kategori, ")+(filters.period==="bulan"?"bulan ini":filters.period==="tahun"?"tahun ini":"12 bulan terakhir")+"; penyebut kepatuhan sama dengan Dashboard KPI.","",
+   rows[0].join(" | "),...rows.slice(1).map(r=>r.join(" | "))];
+  downloadBlob("laporan-pm-"+rsFilter+"-"+todayKey().slice(0,7)+".pdf",pdfBlob(lines));toast("Laporan PDF diunduh.")}
  else if(act==="dlBackup"){download("backup-sistem-pm-fms-mhg-"+todayKey()+".json",JSON.stringify(DB,null,2),"application/json");toast("Backup JSON diunduh.")}
  else if(act==="dlAudit"){download("audit-trail-pm-mhg.csv",toCsv([["Waktu","Aktor","Aksi","Entitas","Detail"],...DB.audit.map(a=>[a.at,a.actor,a.action,a.entity,a.detail])]),"text/csv;charset=utf-8");toast("Audit CSV diunduh.")}
  else if(act==="resetData"){if(confirm("Reset semua data browser ini ke data CONTOH awal?")){localStorage.removeItem(LS_KEY);seed();render();toast("Data direset ke CONTOH awal.")}}
@@ -865,9 +1021,15 @@ document.addEventListener("click",e=>{
 $("#rsFilter").addEventListener("change",e=>{rsFilter=e.target.value;render()});
 $("#roleSel").addEventListener("change",e=>{roleName=e.target.value;render();toast("Simulasi peran: "+roleName)});
 $("#themeBtn").addEventListener("click",()=>{theme=theme==="dark"?"light":"dark";localStorage.setItem("pm-mhg-theme",theme);render()});
-$("#globalSearch").addEventListener("input",e=>{const q=e.target.value.trim().toLowerCase();if(q.length<2)return;
- const eq=DB.equipment.find(x=>(x.name+" "+x.assetId).toLowerCase().includes(q));
- if(eq){filters.eqQ=q;rsFilter=eq.rs;view="equipment";render();const el=$("#eqQ");if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}});
+let searchTimer=null;
+function runGlobalSearch(){const inp=$("#globalSearch"),q=inp.value.trim().toLowerCase();if(q.length<2)return;
+ const eq=DB.equipment.find(x=>(x.name+" "+x.assetId+" "+x.rs).toLowerCase().includes(q));
+ if(eq){filters.eqQ=inp.value.trim();if(!isTech())rsFilter=eq.rs;view="equipment";render();
+  $("#globalSearch").value=inp.value;
+  const el=$("#eqQ");if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}
+ else toast("Tidak ditemukan peralatan untuk: "+inp.value.trim())}
+$("#globalSearch").addEventListener("input",()=>{clearTimeout(searchTimer);searchTimer=setTimeout(runGlobalSearch,650)});
+$("#globalSearch").addEventListener("keydown",e=>{if(e.key==="Enter"){clearTimeout(searchTimer);runGlobalSearch()}});
 document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("#globalSearch").focus()}
  if(e.key==="Escape")closeModal()});
 load();render();
