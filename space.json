@@ -1,0 +1,8 @@
+{
+  "description": "Web preventive maintenance FMS rumah sakit MHG: master SOP dan form, inventaris peralatan, jadwal PM 12 bulan, penugasan mingguan Kanit ke teknisi, pengisian form PM, verifikasi, portal korektif, riwayat peralatan, dashboard KPI per rumah sakit kategori teknisi.",
+  "entry": "client/dist/index.html",
+  "name": "Sistem PM FMS MHG",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "sistem-pm-fms-mhg"
+}

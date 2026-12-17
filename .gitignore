@@ -1,0 +1,35 @@
+# Dependensi & cache
+node_modules/
+.bun-cache/
+
+# Hasil build
+dist/
+client/dist/
+client/dist-cvm/
+server/dist/
+.space-build/
+.space-build-cvm/
+*.tsbuildinfo
+client/.tsbuildinfo.client
+server/.tsbuildinfo.server
+
+# Data & rahasia — jangan pernah commit
+.env
+.env.*
+!.env.example
+app.db
+app.db-*
+blobs/
+*.sqlite
+*.sqlite3
+
+# Artefak runtime/audit lokal
+.harness/
+audits/
+coverage/
+
+# Sistem & editor
+.DS_Store
+*.log
+.vscode/
+.idea/
