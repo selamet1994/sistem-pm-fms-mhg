@@ -7,6 +7,13 @@
 <meta name="description" content="Sistem Preventive Maintenance FMS MHG tahap 1 (KF-01 s.d. KF-37): SOP, inventaris 8 RS, jadwal PM 12 bulan, penugasan mingguan, form PM, portal korektif, riwayat, dashboard KPI. Versi live publik statis dengan data CONTOH.">
 <meta name="author" content="Selamet Efendi MHKN">
 <meta name="app-version" content="2026.12.17-6">
+<meta name="theme-color" content="#0b2140">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="apple-touch-icon" href="./icon.svg">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PM FMS MHG">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -1441,5 +1448,7 @@ if(navigator.onLine&&(DB.outbox||[]).length)flushOutbox(false);
  }).catch(()=>{});
 }catch(e){}})();
 </script>
+<script>if('serviceWorker' in navigator&&location.protocol!=='file:'){window.addEventListener('load',function(){navigator.serviceWorker.register('./sw.js').catch(function(){});});}</script>
+<script src="./pwa-install.js" defer></script>
 </body>
 </html>
